@@ -1,4 +1,4 @@
-# 13 — Current status, decisions, open work (as of 2026-11-27, main = `6ee8ac9`)
+# 13 — Current status, decisions, open work (as of 2026-11-27, main = `8496212`)
 
 ## State right now
 - main is clean, pushed, CI green at `99bdba9`. Local == GitHub main.

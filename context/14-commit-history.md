@@ -208,3 +208,6 @@
 | 2026-11-07 | `99bdba9` | Ninad | Round 2: contradiction cap needs the LLM to agree; 28 real team answers as a test set |
 | 2026-11-12 | `b3c12b5` | Ninad | Add context/: a project context pack for Claude Code sessions |
 | 2026-11-27 | `6ee8ac9` | Ninad | Evaluation for the paper (CIs, ablation, baselines), Mohler + SciEntsBank with the deployed grader, offline frontend, CI on Node 24 |
+| 2026-11-27 | `90af947` | Ninad | Context pack: record 6ee8ac9, bump verified commit |
+| 2026-11-27 | `eb792bf` | Ninad | Repo renamed to Capstone-Project-Subject-Based-Interview-Preparation-Tool-using-ML-and-NLP: update links |
+| 2026-11-27 | `8496212` | Ninad | SciEntsBank unseen questions (0.790 / 0.786 zero-shot); README: reproducing the evaluation |
