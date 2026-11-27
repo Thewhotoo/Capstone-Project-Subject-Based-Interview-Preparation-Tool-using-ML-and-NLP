@@ -138,9 +138,9 @@ The server port is 5000 (set in `app.run` at the bottom of `main_cap/cap/app.py`
 
 ```bash
 cd main_cap/cap
-python -m pytest --ignore=resume_engine/tests -q     # app: 1241 passed, 17 skipped
-python -m pytest resume_engine/tests -q              # resume engine: 511 passed
-for f in test_*.js; do node "$f"; done               # frontend: 9 test files
+python -m pytest --ignore=resume_engine/tests -q     # app: 1410 passed, 22 skipped
+python -m pytest resume_engine/tests -q              # resume engine: 491 passed
+for f in test_*.js; do node "$f"; done               # frontend: 11 test files
 
 cd ../../rag_system/rag_tester
 python -m pytest slide_rag/tests -q                  # slide pipeline: 19 passed
@@ -150,6 +150,31 @@ Some grader tests load the real models; set `CAP_SKIP_MODEL_TESTS=1` to skip the
 
 Evaluation scripts:
 - `grader_eval/`: technical grader vs hand-labelled answers (`benchmark.py`, `sanity_check.py`).
+
+---
+
+## Reproducing the evaluation
+
+Every number in the paper comes from one of these commands. All run locally at no cost; the ones marked
+**LLM** need Ollama with `qwen3:8b` and a GPU (about 4 s per answer on an 8 GB laptop GPU), and cache every
+LLM verdict, so a re-run only grades what is new. Public data sets are downloaded by their `fetch` step.
+
+| Result | Command | Time |
+|---|---|---|
+| Round 2 grader on every labelled set, fast and with the LLM blend | `python grader_eval/benchmark.py` · `python grader_eval/benchmark.py --llm` (**LLM**) | 2 min · cached |
+| 95% CIs, paired tests, ablation and baselines (held-out sets only) | `python grader_eval/paper_stats.py` (reads the cached verdicts) | 3 min |
+| Grader figure with CIs | `python grader_eval/make_fig_grader_fresh.py` | seconds |
+| Frontier LLMs on the same answers | `python grader_eval/frontier_eval.py report --set fresh` | seconds |
+| Mohler (human-graded, 496 answers), deployed grader | from `main_cap/cap`: `python benchmarks/external/mohler_benchmark.py fetch`, then `score two_stage` (**LLM**), then `python benchmarks/external/mohler_two_stage_stats.py` | ~35 min |
+| SemEval-2013 SciEntsBank, 2-way | from `main_cap/cap`: `python benchmarks/external/scientsbank_benchmark.py fetch`, `score train300`, `score test_ua`, `score test_uq` (**LLM**), `report` | ~1.5 h |
+| Round 1 evaluator (pairwise / QWK) | from `main_cap/cap`: `python benchmarks/evaluator/score_evaluator.py` (add `--factcheck` for the LLM, **LLM**) | minutes |
+| Round 1 LLM blend weight | from `main_cap/cap`: `python benchmarks/evaluator/sweep_llm_weight.py` (**LLM**, cached in the repo) | ~7 min first run |
+| Resume parser field F1 | from `main_cap/cap`: `python benchmarks/parser/score_parser.py` (needs the resume PDFs, see `benchmarks/README.md`) | minutes |
+
+Rules the numbers follow: thresholds and weights are tuned only on the tuning sets (`llm400`, `mine40`,
+`team_tune`, the Round 1 `dev_set`); `fresh`, `team_test`, `human_answers` and the public data sets are measured
+once. The in-domain labels were drafted by an LLM and reviewed by the team; the public data sets are labelled
+entirely by people. Details: `main_cap/cap/benchmarks/README.md` and `PROJECT_DOCUMENTATION.md`.
 
 ---
 

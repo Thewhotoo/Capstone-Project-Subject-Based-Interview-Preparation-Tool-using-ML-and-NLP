@@ -14,8 +14,8 @@ Evaluation + paper strengthening for a conference submission; full list in `pape
 (repo root, untracked). Paper is now `research_paper_ieee_v4.tex` (v3 kept). Also: vendored MediaPipe + fonts
 (offline frontend, open item 2 done), CI actions bumped to Node 24 (item 5 done), Round 1 LLM weight re-checked for
 8b (item 3 done: 0.6 kept). Tests: 1,901 pass, 22 skip (+3 `test_offline_assets.py`).
-**Unfinished:** SciEntsBank unseen-questions split 350/733 (stopped twice by the low-memory reaper while idle; run it
-in the foreground or with nothing else open).
+SciEntsBank finished 2026-11-27 (foreground chunks of 9.5 min avoid the low-memory reaper). Paper v4 compiles with
+tectonic (scratchpad) to 9 pages, no overfull boxes; PDF at repo root (untracked).
 
 ## Headline numbers (cite these; all measured)
 | What | Number |
@@ -28,8 +28,8 @@ in the foreground or with nothing else open).
 | Round 1, qwen3:4b → 8b | final test pairwise 84% → 94%, QWK 0.79 → 0.86; holdout QWK 0.67 → 0.78 |
 | Round 2, 4b vs 8b | decision 86.9% vs 90.3%, r 0.91 vs 0.95; follow-ups equal (89.6%) |
 | Slide retrieval, page level (2026-11-12, 116 gold queries; `scratchpad page_eval.py`) | page@1 0.784, page@3 0.983, page@5 1.00, MRR 0.885, ~85 ms/query; + 20 CN diagram queries: page@1 0.60, page@5 0.85. Gold labels written by Claude in an earlier session and used during pipeline development → optimistic |
-| Round 2 on human-labelled public data, zero-shot (2026-11-27) | Mohler 496: r 0.67 [0.63, 0.70] vs instructors' avg; 0.53 / 0.65 vs each (instructor–instructor 0.62). SciEntsBank 2-way unseen answers 540: acc 0.804, macro-F1 0.801 [0.77, 0.83] (trained BERT 0.792) |
-| Round 2 significance (2026-11-27, `paper_stats.py`) | LLM-stage gain in r significant on fresh/team_test/real; vs frontier: r gap significant, decision gap not (p 0.29 / 0.55); blend > LLM alone significant only on SciEntsBank (p 0.024) |
+| Round 2 on human-labelled public data, zero-shot (2026-11-27) | Mohler 496: r 0.67 [0.63, 0.70] vs instructors' avg; 0.53 / 0.65 vs each (instructor–instructor 0.62). SciEntsBank 2-way, zero-shot: unseen answers 540 acc 0.804 / macro-F1 0.801 [0.77, 0.83] (trained BERT 0.792); unseen questions 733 acc 0.790 / macro-F1 0.786 [0.76, 0.82] (best trained 0.737) |
+| Round 2 significance (2026-11-27, `paper_stats.py`) | LLM-stage gain in r significant on fresh/team_test/real; vs frontier: r gap significant, decision gap not (p 0.29 / 0.55); blend > LLM alone significant only on SciEntsBank unseen answers (p 0.024; unseen questions tied, p 0.68) |
 | Code size (tracked .py/.html/.js/.css) | 84,684 lines: app 39.4k (backend 29.9k + index.html 9.5k), tests 26.6k, eval 7.7k, data-building 6.5k, RAG 3.4k, training 0.9k |
 
 ## Decisions (newest first) — and why
@@ -61,7 +61,7 @@ in the foreground or with nothing else open).
 7. Stale docstrings/docs listed in `12-gotchas-and-drift.md` (user chose to leave them for now).
 8. Whisper mishears phrases ("last in, first out" → "lasting first out"); the tech-vocabulary prompt helps terms only.
 
-9. **Before submitting the paper**: finish SciEntsBank unseen questions; frontier retrieval comparison for CN/DBMS/DSA/OOAD
+9. **Before submitting the paper**: trim 9 pages to the venue limit; frontier retrieval comparison for CN/DBMS/DSA/OOAD
    (prompts ready in `rag_frontier_eval/`, user pastes into GPT); check page limit; verify PolyInterview and the
    SciEntsBank comparison numbers against the PDFs; remove `parser_tests/resumes/` (real PII) before any public link.
 10. A user study (tool vs plain question list, pre/post + SUS) is the biggest remaining gap for an education venue.

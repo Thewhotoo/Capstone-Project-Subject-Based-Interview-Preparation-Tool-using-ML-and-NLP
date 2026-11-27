@@ -48,7 +48,9 @@ Test: `main_cap/cap/test_grader_benchmark.py`.
   [0.63, 0.70] (LLM alone 0.69, NLI alone 0.43); r vs each instructor 0.53 / 0.65 vs instructor-instructor 0.62.
 - `main_cap/cap/benchmarks/external/scientsbank_benchmark.py`: SemEval-2013 SciEntsBank (human labels, science
   domain, zero-shot). `fetch`, `score train300|test_ua|test_uq` (resumable cache in `data/scores/`), `report`
-  (2-way acc / macro-F1 / weighted-F1; one threshold per scorer fitted on 300 train answers).
+  (2-way acc / macro-F1 / weighted-F1; one threshold per scorer fitted on 300 train answers). Deployed: unseen answers
+  acc 0.804 / macro-F1 0.801; unseen questions 0.790 / 0.786 (NLI alone 0.737, LLM alone 0.784). Blend > LLM alone on
+  unseen answers (McNemar p = 0.024), tied on unseen questions (p = 0.68).
 - `rag_frontier_eval/score.py` now prints 95% bootstrap CIs: page@1 0.78 [0.71, 0.85], MRR 0.89 [0.84, 0.92].
 
 ## Round 1: `main_cap/cap/benchmarks/` (Mayuran)
