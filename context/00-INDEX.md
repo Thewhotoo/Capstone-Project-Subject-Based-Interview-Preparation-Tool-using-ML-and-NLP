@@ -65,7 +65,7 @@ Python 3.12. All app code lives flat in `main_cap/cap/` (modules import each oth
 - Don't change UI typing/typewriter speed except in Round 1.
 - Keep `PROJECT_DOCUMENTATION.md` up to date when behaviour changes; keep the docstring style (WHY + measured numbers).
 - After a commit, check CI (public API:
-  `curl -s "https://api.github.com/repos/Thewhotoo/Capstone-Project-Interview-Preparation-Tool-using-ML-and-NLP/actions/runs?per_page=1"`;
+  `curl -s "https://api.github.com/repos/Thewhotoo/Capstone-Project-Subject-Based-Interview-Preparation-Tool-using-ML-and-NLP/actions/runs?per_page=1"`;
   `gh` is not logged in).
 - **Keep this pack current**: when you change how an area works, update its file here and `13-status-and-decisions.md`;
   append new commits to `14-commit-history.md`. Bump the "Verified against commit" line.

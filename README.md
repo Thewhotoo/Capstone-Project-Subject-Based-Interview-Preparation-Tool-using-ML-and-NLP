@@ -44,8 +44,8 @@ Docker builds everything for you: Python, every package and every model go into 
 
 ```bash
 git lfs install                  # once per machine, before cloning
-git clone https://github.com/Thewhotoo/Capstone-Project-Interview-Preparation-Tool-using-ML-and-NLP.git
-cd Capstone-Project-Interview-Preparation-Tool-using-ML-and-NLP
+git clone https://github.com/Thewhotoo/Capstone-Project-Subject-Based-Interview-Preparation-Tool-using-ML-and-NLP.git
+cd Capstone-Project-Subject-Based-Interview-Preparation-Tool-using-ML-and-NLP
 python install.py --skip-pip     # one-time: Ollama + qwen3:8b, or qwen3:4b on a GPU under 8 GB
 docker compose up --build -d     # first time ~15 min (downloads ~3 GB); later starts take seconds
 ```

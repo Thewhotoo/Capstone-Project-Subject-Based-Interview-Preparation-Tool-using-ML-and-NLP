@@ -50,8 +50,8 @@ is `False`. Make sure Colab's runtime type is set to GPU
 ## 4. Repository setup
 
 ```bash
-!git clone https://github.com/Thewhotoo/Capstone-Project-Interview-Preparation-Tool-using-ML-and-NLP.git
-%cd Capstone-Project-Interview-Preparation-Tool-using-ML-and-NLP/main_cap/cap
+!git clone https://github.com/Thewhotoo/Capstone-Project-Subject-Based-Interview-Preparation-Tool-using-ML-and-NLP.git
+%cd Capstone-Project-Subject-Based-Interview-Preparation-Tool-using-ML-and-NLP/main_cap/cap
 ```
 
 ## 5. Package installation
