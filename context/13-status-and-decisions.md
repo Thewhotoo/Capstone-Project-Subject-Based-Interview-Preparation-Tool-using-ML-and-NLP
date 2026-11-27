@@ -1,4 +1,4 @@
-# 13 — Current status, decisions, open work (as of 2026-11-12, main = `99bdba9`)
+# 13 — Current status, decisions, open work (as of 2026-11-27, main = `b3c12b5` + uncommitted work listed below)
 
 ## State right now
 - main is clean, pushed, CI green at `99bdba9`. Local == GitHub main.
@@ -8,6 +8,14 @@
 - Ollama on this laptop has `qwen3:8b` and `qwen3:4b`; RTX 5050 8 GB runs 8b "100% GPU".
 - Docker image builds and runs (CPU-only torch inside the container → NLI/MiniLM/Whisper on CPU there;
   `python app.py` on the laptop uses the GPU and is faster for daily use).
+
+## 2026-11-27 session (uncommitted until the user asks)
+Evaluation + paper strengthening for a conference submission; full list in `paper_improvements_before_after.md`
+(repo root, untracked). Paper is now `research_paper_ieee_v4.tex` (v3 kept). Also: vendored MediaPipe + fonts
+(offline frontend, open item 2 done), CI actions bumped to Node 24 (item 5 done), Round 1 LLM weight re-checked for
+8b (item 3 done: 0.6 kept). Tests: 1,901 pass, 22 skip (+3 `test_offline_assets.py`).
+**Unfinished:** SciEntsBank unseen-questions split 350/733 (stopped twice by the low-memory reaper while idle; run it
+in the foreground or with nothing else open).
 
 ## Headline numbers (cite these; all measured)
 | What | Number |
@@ -19,6 +27,9 @@
 | Round 2 follow-up replies (fresh) | judged right 86% → 96%, wrong accepted 29% → 8% |
 | Round 1, qwen3:4b → 8b | final test pairwise 84% → 94%, QWK 0.79 → 0.86; holdout QWK 0.67 → 0.78 |
 | Round 2, 4b vs 8b | decision 86.9% vs 90.3%, r 0.91 vs 0.95; follow-ups equal (89.6%) |
+| Slide retrieval, page level (2026-11-12, 116 gold queries; `scratchpad page_eval.py`) | page@1 0.784, page@3 0.983, page@5 1.00, MRR 0.885, ~85 ms/query; + 20 CN diagram queries: page@1 0.60, page@5 0.85. Gold labels written by Claude in an earlier session and used during pipeline development → optimistic |
+| Round 2 on human-labelled public data, zero-shot (2026-11-27) | Mohler 496: r 0.67 [0.63, 0.70] vs instructors' avg; 0.53 / 0.65 vs each (instructor–instructor 0.62). SciEntsBank 2-way unseen answers 540: acc 0.804, macro-F1 0.801 [0.77, 0.83] (trained BERT 0.792) |
+| Round 2 significance (2026-11-27, `paper_stats.py`) | LLM-stage gain in r significant on fresh/team_test/real; vs frontier: r gap significant, decision gap not (p 0.29 / 0.55); blend > LLM alone significant only on SciEntsBank (p 0.024) |
 | Code size (tracked .py/.html/.js/.css) | 84,684 lines: app 39.4k (backend 29.9k + index.html 9.5k), tests 26.6k, eval 7.7k, data-building 6.5k, RAG 3.4k, training 0.9k |
 
 ## Decisions (newest first) — and why
@@ -42,14 +53,18 @@
    isn't asked by the question; both graders mis-marked a real answer (fast: credited it; LLM: missed "stack-like due to
    recursion"). Fix = repair batch (see `08`), then audit the bank for key points the question doesn't ask. Changed
    questions make old labels stale (benchmark skips them) — keep it honest.
-2. **Fully offline frontend**: MediaPipe JS (`cdn.jsdelivr.net`) and Google Fonts load from the internet; bundle into
-   `static/` (~10 MB). Everything else already runs offline.
-3. **Round 1 LLM blend weight** (`LLM_BLEND_WEIGHT = 0.6`) was tuned with qwen3:4b; retune for 8b on the dev set.
+2. ~~Fully offline frontend~~ — done 2026-11-27 (`static/vendor/`, CDN fallback only).
+3. ~~Round 1 LLM blend weight for 8b~~ — re-checked 2026-11-27: 0.6 on the plateau, kept.
 4. **Round 2 gap to frontier**: few-shot examples in the judge prompt, grading twice and averaging, re-tuning the blend.
-5. GitHub Actions versions (Node 20 deprecation warning).
-6. Move one-off dataset scripts out of `main_cap/cap/` (`artifacts/v4_diagnostic/`, `build_v5_*`), archive not delete.
+5. ~~GitHub Actions versions~~ — bumped to Node 24 versions 2026-11-27.
+6. Move one-off dataset scripts out of `main_cap/cap/` — looked at 2026-11-27 and left: `test_v4_diagnostic.py` and the deployed DeBERTa's provenance docs depend on them.
 7. Stale docstrings/docs listed in `12-gotchas-and-drift.md` (user chose to leave them for now).
 8. Whisper mishears phrases ("last in, first out" → "lasting first out"); the tech-vocabulary prompt helps terms only.
+
+9. **Before submitting the paper**: finish SciEntsBank unseen questions; frontier retrieval comparison for CN/DBMS/DSA/OOAD
+   (prompts ready in `rag_frontier_eval/`, user pastes into GPT); check page limit; verify PolyInterview and the
+   SciEntsBank comparison numbers against the PDFs; remove `parser_tests/resumes/` (real PII) before any public link.
+10. A user study (tool vs plain question list, pre/post + SUS) is the biggest remaining gap for an education venue.
 
 ## Paper notes
 - Strongest honest claims: two-stage grading (instant + background LLM) closes much of the gap to frontier LLMs at

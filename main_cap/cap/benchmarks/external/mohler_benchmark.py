@@ -151,7 +151,44 @@ def scorer_qwen():
     return score
 
 
-SCORERS = {"tech_grader": scorer_tech_grader, "coverage_nli": scorer_coverage_nli, "qwen": scorer_qwen}
+def _mohler_question(r):
+    from tech_interview.bank import KeyPoint, Question
+    return Question(id=r["id"], subject="ds", topic_id="", topic="", difficulty="medium", text=r["question"],
+                    reference_answer=r["instructor_answer"],
+                    key_points=tuple(KeyPoint(point=s, followup="", followup_answer="")
+                                     for s in _sentences(r["instructor_answer"])),
+                    confidence=1.0)
+
+
+def scorer_two_stage():
+    """The DEPLOYED Round 2 pipeline end to end: the instant NLI grader, then the background
+    qwen3:8b judge (tech_interview/llm_judge.py, unchanged prompt) blended exactly as in the
+    final report (llm_judge.blended). Instructor-answer sentences serve as key points, as in
+    tech_grader. Scores are cached as {"fast", "llm_holistic", "score"} so ablations
+    (LLM only, other blend weights) can be computed from one run."""
+    from tech_interview import llm_judge
+    from tech_interview.grader import grade_answer
+    judge = llm_judge.OllamaJudge()
+    if not judge.available():
+        raise SystemExit("two_stage needs Ollama running with " + judge.model)
+
+    def score(r):
+        q = _mohler_question(r)
+        g = grade_answer(q, r["student_answer"])
+        try:
+            judged = judge.judge(q, r["student_answer"])
+        except Exception:
+            return None
+        record = {"answer": r["student_answer"], "score": g.score, "exchanges": [], "final_grade": g.to_dict(),
+                  "key_points": [{"point": k.point} for k in q.key_points]}
+        out = llm_judge.blended(record, judged)
+        return {"fast": g.score, "llm_holistic": out["llm_holistic"], "llm_points": out["llm_score"],
+                "wrong": bool(judged["wrong"]), "score": out["score"]}
+    return score
+
+
+SCORERS = {"tech_grader": scorer_tech_grader, "coverage_nli": scorer_coverage_nli, "qwen": scorer_qwen,
+           "two_stage": scorer_two_stage}
 
 
 def run_scorer(name: str, model: str | None = None, per_question: int | None = None):
@@ -252,6 +289,8 @@ def report():
         if not path.exists():
             continue
         scores = json.loads(path.read_text())
+        if any(isinstance(v, dict) for v in scores.values()):   # two_stage: report the final blended score
+            scores = {k: (v or {}).get("score") for k, v in scores.items()}
         pairs = [(scores[r["id"]] * 5, r["score_avg"]) for r in picked if scores.get(r["id"]) is not None]
         if len(pairs) < 20:
             continue

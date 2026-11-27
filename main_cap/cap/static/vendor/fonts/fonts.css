@@ -1,0 +1,9 @@
+/* Inter and Roboto Mono (SIL Open Font License 1.1), latin subset, served locally so the UI
+   needs no internet (was Google Fonts). Files from @fontsource/inter@5.2.8 and @fontsource/roboto-mono@5.2.8. */
+@font-face{font-family:'Inter';font-style:normal;font-weight:300;font-display:swap;src:url('inter-latin-300-normal.woff2') format('woff2');}
+@font-face{font-family:'Inter';font-style:normal;font-weight:400;font-display:swap;src:url('inter-latin-400-normal.woff2') format('woff2');}
+@font-face{font-family:'Inter';font-style:normal;font-weight:500;font-display:swap;src:url('inter-latin-500-normal.woff2') format('woff2');}
+@font-face{font-family:'Inter';font-style:normal;font-weight:600;font-display:swap;src:url('inter-latin-600-normal.woff2') format('woff2');}
+@font-face{font-family:'Inter';font-style:normal;font-weight:700;font-display:swap;src:url('inter-latin-700-normal.woff2') format('woff2');}
+@font-face{font-family:'Roboto Mono';font-style:normal;font-weight:400;font-display:swap;src:url('roboto-mono-latin-400-normal.woff2') format('woff2');}
+@font-face{font-family:'Roboto Mono';font-style:normal;font-weight:500;font-display:swap;src:url('roboto-mono-latin-500-normal.woff2') format('woff2');}

@@ -166,6 +166,22 @@ directions: good answers wrongly penalised 5/23 -> 3/23 (qwen3) and 2/23 -> 1/23
 answers still caught. Test-set confirmation: résumé set 90% / Spearman 0.85 / QWK 0.79; holdout 83% / 0.67.
 (A larger NLI model, nli-deberta-v3-base, was worse for qwen3 and was not used.)
 
+## LLM blend weight re-checked for qwen3:8b (2026-11-27)
+
+The 0.6 weight was tuned with qwen3:4b. `evaluator/sweep_llm_weight.py` re-runs the dev set (48 answers, the only
+tuning set) with qwen3:8b; the LLM's fact check and grade are cached in `evaluator/data/`, so every weight is a
+re-blend of the same calls.
+
+| LLM weight | 0.0 | 0.3 | 0.4 | 0.5 | **0.6** | 0.7 | 0.8 | 1.0 |
+|---|---|---|---|---|---|---|---|---|
+| pairwise | 76.4% | 88.2% | 90.0% | 90.9% | **91.8%** | 91.8% | 91.8% | 81.8% |
+| Spearman | 0.57 | 0.78 | 0.80 | 0.83 | **0.85** | 0.86 | 0.86 | 0.86 |
+| QWK | 0.41 | 0.70 | 0.79 | 0.84 | **0.84** | 0.85 | 0.83 | 0.83 |
+
+0.6 is on the plateau (0.6–0.8); the differences there are within noise for 48 answers, so the weight is unchanged
+and no test set was re-run. As in Round 2, the blend ranks answers to the same question clearly better than the LLM
+alone (91.8% vs 81.8%).
+
 ## Fact-check false alarms (2026-10-25)
 
 `evaluator/factcheck_dev_set.json` (40 answers, tuning) and `evaluator/factcheck_test_set.json` (30, run once)

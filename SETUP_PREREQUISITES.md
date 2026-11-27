@@ -15,7 +15,7 @@ The default way to run the app (README, "Quick start"): `docker compose up` buil
 | **WSL 2** (Windows only) | Docker Desktop runs Linux containers inside it. If Docker Desktop says WSL is missing, run `wsl --install --no-distribution` in an administrator terminal and restart. |
 | **Disk** | About **6 GB** for the image (CPU-only PyTorch and the models are inside it), plus the database volume. |
 | **RAM** | About 3 GB for the app, plus a little for PostgreSQL and Redis. On Windows, containers may use up to half the machine's RAM by default, which is enough with 8 GB or more. |
-| **Internet** | Only for the first build (about 3 GB of downloads). The running container needs none, except the browser still loads MediaPipe and fonts from the internet. |
+| **Internet** | Only for the first build (about 3 GB of downloads). The running container needs none; MediaPipe and the fonts are served by the app itself. |
 | **GPU** | **Recommended for the local LLM** (below), which runs outside Docker: an NVIDIA GPU with 8 GB runs `qwen3:8b` entirely on the GPU (tested on an RTX 5050 8 GB laptop, ~3–5 s per answer); one with ~3 GB free runs `qwen3:4b` (RTX 3050 4 GB, ~3.5 s per call); without one Ollama uses the CPU, much more slowly. The image itself uses CPU-only PyTorch. |
 | **Git LFS** | For the trained Round 1 evaluator, which is mounted from the repository (next section). Without it Round 1 uses the heuristic evaluator. |
 
@@ -78,7 +78,7 @@ Only needed to work on the code or run the test suite.
 | **RAM** | The server uses about **2.8 GB** once all models are loaded (measured). 8 GB minimum; 16 GB is comfortable with a browser open. |
 | **Disk** | About **5 GB** free: Python packages (0.5 GB with CPU-only PyTorch, about 2.5 GB with the CUDA build), models downloaded on first run (about 2.3 GB, see below) and the evaluator weights (735 MB). |
 | **GPU** | **Not needed.** Everything the app does at interview time runs on the CPU. |
-| **Internet** | Needed on the **first run** (model downloads) and **whenever the page loads**: the browser fetches MediaPipe (face tracking) from `cdn.jsdelivr.net` and fonts from Google Fonts. |
+| **Internet** | Needed only on the **first run** (model downloads). MediaPipe (face tracking) and the fonts are served locally from `static/vendor/`; the CDN is only a fallback if a file is missing. |
 
 ### Python packages
 

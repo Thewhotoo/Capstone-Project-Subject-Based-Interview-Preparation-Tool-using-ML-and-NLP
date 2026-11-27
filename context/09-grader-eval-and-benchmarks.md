@@ -33,6 +33,24 @@ Frontier (fresh): Gemini/Claude ~86–88% decision, r .93–.95 (`grader_eval/fr
 Rule: tune on llm400/mine40/team_tune; judge on fresh/team_test/human sets.
 Test: `main_cap/cap/test_grader_benchmark.py`.
 
+### Paper statistics and human-labelled public benchmarks (added 2026-11-27)
+- `grader_eval/paper_stats.py` → `paper_stats.json`: on fresh / team_test / human_answers only, 95% bootstrap CIs
+  (2,000 resamples), exact McNemar + paired bootstrap on r between graders, ablation (NLI only, LLM holistic only,
+  LLM key-point count only, w = 0.4/0.5/0.6/0.8, each cap removed/forced) and two baselines (token overlap,
+  MiniLM similarity to the reference; thresholds fitted on llm400 + team_tune). Reads cached verdicts, no Ollama.
+  `grader_eval/make_fig_grader_fresh.py` draws the paper figure from it.
+- Findings: LLM stage gain in r significant on all three sets (fresh +0.30 [+0.16, +0.45]); decision gain significant
+  only on fresh (McNemar p = 0.016). LLM holistic alone ≈ blend in r (n.s.); blend helps decisions (n.s. alone).
+  Gap to Claude/Gemini significant in r, NOT in decisions (p = 0.29 / 0.55). Removing the NLI contradiction cap would
+  help real answers (r 0.64 → 0.72) but not tuning sets → kept (no tuning on held-out).
+- `main_cap/cap/benchmarks/external/mohler_benchmark.py score two_stage` runs the DEPLOYED pipeline (NLI + qwen3:8b
+  judge + blend) on 496 Mohler answers; `mohler_two_stage_stats.py` reports: r vs instructors' average 0.67
+  [0.63, 0.70] (LLM alone 0.69, NLI alone 0.43); r vs each instructor 0.53 / 0.65 vs instructor-instructor 0.62.
+- `main_cap/cap/benchmarks/external/scientsbank_benchmark.py`: SemEval-2013 SciEntsBank (human labels, science
+  domain, zero-shot). `fetch`, `score train300|test_ua|test_uq` (resumable cache in `data/scores/`), `report`
+  (2-way acc / macro-F1 / weighted-F1; one threshold per scorer fitted on 300 train answers).
+- `rag_frontier_eval/score.py` now prints 95% bootstrap CIs: page@1 0.78 [0.71, 0.85], MRR 0.89 [0.84, 0.92].
+
 ## Round 1: `main_cap/cap/benchmarks/` (Mayuran)
 Run from `main_cap/cap`. See `benchmarks/README.md`.
 - `parser/score_parser.py [--errors] [--predictions x.json]` — resume parser field F1 (gold_templates.json + private real gold; PDFs from `$PARSER_BENCH_ROOT`).

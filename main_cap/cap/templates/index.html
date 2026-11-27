@@ -5,9 +5,8 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>AI Interview System</title>
-    <link
-        href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Roboto+Mono:wght@400;500&display=swap"
-        rel="stylesheet">
+    <!-- Fonts served locally (static/vendor/fonts) so the UI works with no internet connection -->
+    <link href="/static/vendor/fonts/fonts.css" rel="stylesheet">
     <style>
         :root {
             /* Pure black and ultra-dark grays for that sleek look */
@@ -6105,38 +6104,42 @@
         // ── MediaPipe Face Landmarker loader ──────────────────────────────
         // Uses dynamic ESM import — the only reliable way to get FaceLandmarker
         // and FilesetResolver in a non-module page without window pollution issues.
+        // Served locally first (static/vendor, so proctoring works with no internet connection);
+        // the CDN is only a fallback for a missing local file (e.g. the non-SIMD WASM build).
         const _MP_VERSION = "0.10.14";
-        const _MP_ESM = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${_MP_VERSION}/vision_bundle.mjs`;
-        const _MP_WASM = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${_MP_VERSION}/wasm`;
+        const _MP_SOURCES = [
+            `/static/vendor/mediapipe/tasks-vision@${_MP_VERSION}`,
+            `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${_MP_VERSION}`,
+        ];
 
         async function ensureGazeLandmarkerReady() {
             if (gazeLandmarker) return;
 
             console.log("[FaceLandmarker] Initializing...");
 
-            // Dynamic ESM import — gives us named exports directly, no window pollution
-            let FaceLandmarker, FilesetResolver;
-            try {
-                const mp = await import(_MP_ESM);
-                FaceLandmarker = mp.FaceLandmarker;
-                FilesetResolver = mp.FilesetResolver;
-                if (!FaceLandmarker || !FilesetResolver) {
-                    throw new Error("FaceLandmarker or FilesetResolver not found in module exports. Keys: " + Object.keys(mp).join(", "));
+            // Dynamic ESM import — gives us named exports directly, no window pollution.
+            // Each source is tried in order: module import, then the WASM fileset from the same place.
+            let FaceLandmarker, FilesetResolver, filesetResolver, lastErr;
+            for (const base of _MP_SOURCES) {
+                try {
+                    const mp = await import(`${base}/vision_bundle.mjs`);
+                    FaceLandmarker = mp.FaceLandmarker;
+                    FilesetResolver = mp.FilesetResolver;
+                    if (!FaceLandmarker || !FilesetResolver) {
+                        throw new Error("FaceLandmarker or FilesetResolver not found in module exports. Keys: " + Object.keys(mp).join(", "));
+                    }
+                    filesetResolver = await FilesetResolver.forVisionTasks(`${base}/wasm`);
+                    console.log(`[FaceLandmarker] MediaPipe loaded from ${base}.`);
+                    break;
+                } catch (err) {
+                    lastErr = err;
+                    filesetResolver = null;
+                    console.warn(`[FaceLandmarker] Could not load MediaPipe from ${base}:`, err);
                 }
-                console.log("[FaceLandmarker] MediaPipe module imported OK.");
-            } catch (importErr) {
-                console.error("[FaceLandmarker] ESM import failed:", importErr);
-                throw importErr;
             }
-
-            // Resolve the WASM fileset
-            let filesetResolver;
-            try {
-                filesetResolver = await FilesetResolver.forVisionTasks(_MP_WASM);
-                console.log("[FaceLandmarker] Fileset resolver ready.");
-            } catch (wasmErr) {
-                console.error("[FaceLandmarker] WASM fileset resolver failed:", wasmErr);
-                throw wasmErr;
+            if (!filesetResolver) {
+                console.error("[FaceLandmarker] MediaPipe unavailable from every source.");
+                throw lastErr;
             }
 
             // Load the model

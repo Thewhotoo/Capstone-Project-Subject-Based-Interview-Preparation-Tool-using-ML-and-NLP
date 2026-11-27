@@ -1,7 +1,7 @@
 # 07 — Frontend (`main_cap/cap/templates/index.html`, ~9.5k lines)
 
 One file: inline CSS (lines 11–2558) → markup (2558–3381) → one inline `<script>` (3381–9460) → camera-setup overlay markup (9461+).
-Vanilla JS, no framework/build. External: Google Fonts (Inter, Roboto Mono), MediaPipe `@mediapipe/tasks-vision` from jsDelivr (line ~6109), model `static/models/face_landmarker.task`.
+Vanilla JS, no framework/build. No internet needed: fonts (Inter, Roboto Mono) and MediaPipe `@mediapipe/tasks-vision@0.10.14` are served from `static/vendor/` (see its README); `_MP_SOURCES` (line ~6109) tries local then jsDelivr. Model `static/models/face_landmarker.task`. `test_offline_assets.py` guards this.
 Owners: proctoring/webcam = Surya; everything else = Nandu; Round 1 UI touched by Mayuran, tech UI by Ninad.
 Line numbers below are approximate (verified at 99bdba9) — grep the function name.
 

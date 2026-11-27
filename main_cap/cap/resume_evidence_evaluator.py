@@ -428,6 +428,10 @@ FACT_CONFIRMED_FACTOR = 0.45
 FACT_SUSPECTED_FACTOR = 0.80   # fact_checker no longer reports 'suspected' (unconfirmed flags aren't penalised)
 LLM_BLEND_WEIGHT = 0.6   # share of the optional local-LLM rubric grade; 0.6 chosen on benchmarks/evaluator/dev_set.json
                          # (same ranking as 0.5, better calibration: QWK 0.77 -> 0.80 with qwen3:4b)
+                         # Re-checked 2026-11-27 for qwen3:8b (the default since 2026-10-29) on the same dev
+                         # set (benchmarks/evaluator/sweep_llm_weight.py): pairwise 91.8% at 0.6, 0.7 and 0.8
+                         # (QWK 0.84 / 0.85 / 0.83); 0.5 -> 90.9%, LLM alone (1.0) -> 81.8%. 0.6 stays: it is on
+                         # the plateau and the 0.7 gain (+0.01 QWK on 48 answers) is noise.
 
 
 # The live grade and the background LLM re-grade (conversation_engine) evaluate the

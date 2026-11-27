@@ -41,6 +41,14 @@ if not os.environ.get("GEMINI_API_KEY", "").strip():
 # HeuristicEvaluator automatically -- see deployment_evaluator.py) ──────────
 deployment_evaluator.bootstrap_production_evaluator()
 
+# The vendored MediaPipe/fonts in static/vendor are served by Flask using Python's mimetypes, which on
+# Windows reads the registry; some machines map .mjs to text/plain, and browsers refuse to import an
+# ES module with a non-JavaScript type (proctoring would then silently fall back to the CDN).
+import mimetypes
+mimetypes.add_type("text/javascript", ".mjs")
+mimetypes.add_type("application/wasm", ".wasm")
+mimetypes.add_type("font/woff2", ".woff2")
+
 app = Flask(__name__, template_folder="templates", static_folder="static")
 # Re-read templates from disk on each request instead of serving the copy Jinja
 # compiled at startup, so a front-end edit (e.g. the typewriter speed in
