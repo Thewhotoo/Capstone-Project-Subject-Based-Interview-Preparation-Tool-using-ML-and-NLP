@@ -1,4 +1,4 @@
-# 13 — Current status, decisions, open work (as of 2026-11-27, main = `b3c12b5` + uncommitted work listed below)
+# 13 — Current status, decisions, open work (as of 2026-11-27, main = `6ee8ac9`)
 
 ## State right now
 - main is clean, pushed, CI green at `99bdba9`. Local == GitHub main.
@@ -9,7 +9,7 @@
 - Docker image builds and runs (CPU-only torch inside the container → NLI/MiniLM/Whisper on CPU there;
   `python app.py` on the laptop uses the GPU and is faster for daily use).
 
-## 2026-11-27 session (uncommitted until the user asks)
+## 2026-11-27 session (committed as `6ee8ac9`)
 Evaluation + paper strengthening for a conference submission; full list in `paper_improvements_before_after.md`
 (repo root, untracked). Paper is now `research_paper_ieee_v4.tex` (v3 kept). Also: vendored MediaPipe + fonts
 (offline frontend, open item 2 done), CI actions bumped to Node 24 (item 5 done), Round 1 LLM weight re-checked for

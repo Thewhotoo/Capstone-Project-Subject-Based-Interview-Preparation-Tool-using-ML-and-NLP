@@ -206,3 +206,5 @@
 | 2026-10-29 | `88753fc` | Ninad | Merge Mayuran's setup work (install.py, local-LLM startup check); qwen3:8b first for both rounds |
 | 2026-11-04 | `3978a3c` | Ninad | Frontier comparison: add Gemini's grades on the fresh set |
 | 2026-11-07 | `99bdba9` | Ninad | Round 2: contradiction cap needs the LLM to agree; 28 real team answers as a test set |
+| 2026-11-12 | `b3c12b5` | Ninad | Add context/: a project context pack for Claude Code sessions |
+| 2026-11-27 | `6ee8ac9` | Ninad | Evaluation for the paper (CIs, ablation, baselines), Mohler + SciEntsBank with the deployed grader, offline frontend, CI on Node 24 |

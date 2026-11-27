@@ -2,7 +2,7 @@
 
 > Context pack for Claude Code sessions (committed in `context/`). Personal settings live in each person's own
 > `CLAUDE.local.md` at the repo root (not committed).
-> Verified against commit `99bdba9` (2026-11-07). To see what changed since:
+> Verified against commit `6ee8ac9` (2026-11-27). To see what changed since:
 > `git log --oneline 99bdba9..HEAD` and `git diff 99bdba9 -- <paths in the file you're reading>`.
 > Facts here come from the CODE. Where docs/docstrings disagree, see `12-gotchas-and-drift.md`.
 
