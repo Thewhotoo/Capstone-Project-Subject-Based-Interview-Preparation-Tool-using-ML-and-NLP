@@ -212,3 +212,5 @@
 | 2026-11-27 | `eb792bf` | Ninad | Repo renamed to Capstone-Project-Subject-Based-Interview-Preparation-Tool-using-ML-and-NLP: update links |
 | 2026-11-27 | `8496212` | Ninad | SciEntsBank unseen questions (0.790 / 0.786 zero-shot); README: reproducing the evaluation |
 | 2026-12-01 | `4d2c898` | Ninad | Reliability, security, practice options, linked rounds; LLM graders guarded against prompt injection |
+| 2026-12-01 | `fcdb5f3` | Ninad | Context pack: judge-prompt experiment finished, no gain, not deployed |
+| 2026-12-01 | `79037c9` | Ninad | Off-topic gate narrowed, claim-only check in both rounds, bank repair batch 8 |
