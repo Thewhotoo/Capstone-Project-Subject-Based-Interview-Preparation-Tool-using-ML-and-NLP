@@ -52,7 +52,7 @@ Order: dont_know → next · limit reached → next · score ≥ .70 and clear �
 - `judge()` → per-point verdicts, `wrong` flag, holistic `score` 0–1. `judge_followup()` per follow-up reply.
 - `followup_verdict(fast, llm)`: accept only if BOTH accept (less generous wins).
 - `blended(record, judged)`: holistic += .85·(gain from follow-up recoveries); same dont_know/too_short caps; `score = 0.6·holistic + 0.4·fast score` (`LLM_WEIGHT`); cap .20 if `wrong` OR (fast contradiction cap AND LLM holistic < .5 — `CONTRADICTION_CAP_BELOW`, added 2026-11-07). Report's covered/partial/missing come from the LLM verdicts.
-- `judge_record` = judge + follow-ups behind `prompt_guard.strip_grader_instructions`; `blended` also ignores the LLM when reference similarity ≤ `OFF_TOPIC_SIMILARITY` 0.10.
+- `judge_record` = judge + follow-ups behind `prompt_guard.strip_grader_instructions`; `blended` ignores the LLM when `off_topic(record)` (reference similarity ≤ 0.10 AND no key point ≥ 0.30 AND no shared content word; records need `question` and `reference_answer`) or when the claim-only check fired.
 - `queue(session_id, index, question, record)` → 1-thread pool → store `techregrade:<sid>:<i>`; `collect(sid, count, wait)`, then `pending(sid)` (still running) / `take` (later) / `discard` (abandoned).
 - Applied by `session_history.apply_tech_regrades` (sets `record["llm_grade"]`, `fast_verdict` on exchanges, updates saved turns).
 

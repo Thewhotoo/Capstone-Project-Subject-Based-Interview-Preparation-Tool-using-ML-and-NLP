@@ -174,7 +174,7 @@ def evaluate(rows: list[dict], bank: dict, judge=None, basis: dict | None = None
         g = grade_answer(q, x["answer"])
         if judge is not None:   # the end-of-interview score: fast grade blended with the LLM re-grade
             record = {"answer": x["answer"], "score": g.score, "exchanges": [], "final_grade": g.to_dict(),
-                      "key_points": [{"point": k.point} for k in q.key_points]}
+                      "question": q.text, "reference_answer": q.reference_answer, "key_points": [{"point": k.point} for k in q.key_points]}
             regrade = llm_judge.blended(record, judge.judge(q, x["answer"]))
             g.score = regrade["score"]
             g.covered, g.partial, g.missing = regrade["covered"], regrade["partial"], regrade["missing"]

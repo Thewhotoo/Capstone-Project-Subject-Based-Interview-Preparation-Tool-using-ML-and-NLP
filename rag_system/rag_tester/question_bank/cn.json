@@ -1948,7 +1948,7 @@
   "unit": "Physical and data link layer",
   "priority": "high",
   "topic_coverage": "good",
-  "question": "How does the uniqueness of MAC addresses ensure that data is delivered correctly within a LAN?",
+  "question": "How does the uniqueness of MAC addresses ensure that data is delivered correctly within a LAN, and where does a network card's address come from?",
   "difficulty": "medium",
   "reference_answer": "Every network interface has its own unique 48-bit MAC address, which is burned into the NIC's ROM by the manufacturer; manufacturers get their own blocks of addresses from the IEEE, so no two cards share one. Because each address belongs to exactly one interface, a switch can learn which port each MAC address is on and forward a frame only to the device it is addressed to, and every other device ignores frames that are not addressed to it.",
   "key_points": [
@@ -2020,7 +2020,8 @@
   "interview_priority": 3,
   "repairs": [
    "batch2_2026-10-03",
-   "batch3_2026-10-03"
+   "batch3_2026-10-03",
+   "batch8_2026-12-01"
   ]
  },
  {

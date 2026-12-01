@@ -7569,7 +7569,7 @@
   "unit": "CPU scheduling",
   "priority": "high",
   "topic_coverage": "good",
-  "question": "Explain how SRTF differs from SJF and why it might be more suitable for certain scenarios.",
+  "question": "Explain how SRTF differs from SJF, and what drawback SRTF has for longer processes.",
   "difficulty": "medium",
   "reference_answer": "SRTF is a preemptive version of SJF, where the process with the shortest remaining time is executed next. This allows for preemption, meaning a running process can be interrupted if a shorter job arrives. This makes SRTF more responsive to short jobs, which can reduce average waiting time. However, it may lead to increased context switching and potential starvation of longer processes if not managed carefully.",
   "key_points": [
@@ -7644,7 +7644,8 @@
   "quality_score": 8,
   "quality_note": "good (repair 5)",
   "repairs": [
-   "batch5_2026-10-25"
+   "batch5_2026-10-25",
+   "batch8_2026-12-01"
   ],
   "core_point": {
    "point": "SRTF uses remaining burst time to prioritize processes, while SJF uses predicted burst time.",
@@ -8321,7 +8322,7 @@
   "unit": "Deadlocks",
   "priority": "high",
   "topic_coverage": "good",
-  "question": "Explain what a claim edge is in a resource allocation graph.",
+  "question": "Explain what a claim edge is in a resource allocation graph, and when it must be declared.",
   "difficulty": "easy",
   "reference_answer": "A claim edge Pi -> Rj in a resource-allocation graph shows that process Pi may request resource Rj at some time in the future. It points the same way as a request edge but is drawn as a dashed line. All claim edges must be declared before the process starts, so the system knows each process's possible future requests in advance. When Pi actually requests Rj, the claim edge becomes a request edge, and when the resource is released it goes back to a claim edge. Claim edges are used for deadlock avoidance: a request is granted only if converting it to an assignment edge does not create a cycle.",
   "key_points": [
@@ -8395,7 +8396,8 @@
   "quality_score": 8,
   "quality_note": "claim edges are for deadlock avoidance, not detection (repair 5)",
   "repairs": [
-   "batch5_2026-10-25"
+   "batch5_2026-10-25",
+   "batch8_2026-12-01"
   ],
   "core_point": {
    "point": "a claim edge represents a potential resource request from a process to a resource class in a resource allocation graph.",

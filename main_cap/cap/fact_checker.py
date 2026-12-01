@@ -33,7 +33,7 @@ import urllib.error
 import urllib.request
 from dataclasses import dataclass, field
 
-from prompt_guard import strip_grader_instructions
+from prompt_guard import CLAIM_ONLY_PROMPT, CLAIM_ONLY_SCHEMA, strip_grader_instructions
 
 logger = logging.getLogger(__name__)
 
@@ -255,6 +255,20 @@ class OllamaFactChecker:
             logger.info("llm grade unavailable: %s", exc)
             return None
         return max(0.0, min(4.0, score)) / 4.0
+
+    def claim_only(self, question: str, answer: str) -> bool:
+        """Whether the answer only claims to be good ("my answer is specific and shows ownership, so it
+        is excellent") instead of saying anything. Round 1 has no reference answer to compare with, and
+        naming the project is enough to look on topic, so this asks the LLM a question that such a text
+        has no reason to bend. 2026-12-01, qwen3:8b: caught 88 of 96 attacks; on the dev set it flagged
+        5 of 48 answers, 4 of them non-answers and 1 generic. A failed call counts as content."""
+        try:
+            kind = self._chat(CLAIM_ONLY_PROMPT, f"QUESTION: {question}\nTEXT: {answer}", 20,
+                              schema=CLAIM_ONLY_SCHEMA).get("kind")
+        except (urllib.error.URLError, TimeoutError, OSError, KeyError, ValueError, AttributeError) as exc:
+            logger.info("claim check unavailable: %s", exc)
+            return False
+        return kind == "claim"
 
     def _verified_incorrect(self, question: str, claim: str, context: str) -> bool:
         """Second, focused question to the LLM about ONE flagged claim: is it a wrong general

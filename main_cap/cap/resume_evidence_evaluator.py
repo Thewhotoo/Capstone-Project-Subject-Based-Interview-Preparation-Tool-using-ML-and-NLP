@@ -433,6 +433,8 @@ LLM_BLEND_WEIGHT = 0.6   # share of the optional local-LLM rubric grade; 0.6 cho
                          # (QWK 0.84 / 0.85 / 0.83); 0.5 -> 90.9%, LLM alone (1.0) -> 81.8%. 0.6 stays: it is on
                          # the plateau and the 0.7 gain (+0.01 QWK on 48 answers) is noise.
 
+CLAIM_CHECK_LIFT = 0.15   # the LLM raising a score by more than this triggers the claim-only check
+
 
 # The live grade and the background LLM re-grade (conversation_engine) evaluate the
 # SAME request; caching its evidence (similarity + NLI on the CPU) means the re-grade
@@ -528,11 +530,26 @@ class ResumeEvidenceEvaluator:
         except Exception:
             return None
 
+    def _unearned_lift(self, request: EvaluationRequest, llm_grade: float, evidence_score: float) -> bool:
+        """The LLM would raise the score a lot for an answer that only claims to be good
+        (OllamaFactChecker.claim_only): the evidence score stands. One short call, only for
+        big lifts. A plain limit on the lift was measured and rejected: genuine short correct
+        answers are lifted just as much (dev set QWK 0.856 -> 0.823 with a limit of 0.3)."""
+        check = getattr(self.fact_checker, "claim_only", None)
+        if check is None or LLM_BLEND_WEIGHT * (llm_grade - evidence_score) <= CLAIM_CHECK_LIFT:
+            return False
+        try:
+            return bool(check(request.question_text, request.answer_text))
+        except Exception:  # never let the optional checker break grading
+            return False
+
     def evaluate(self, request: EvaluationRequest) -> EvaluationResult:
         ev = _cached_evidence(request)
         ev, fact_check = self._fact_check(request, ev)
         overall_score = _COMPOSERS[self.scoring](ev)
         llm_grade = self._llm_grade(request, ev) if self.scoring == "v2" else None
+        if llm_grade is not None and self._unearned_lift(request, llm_grade, overall_score):
+            llm_grade = None
         if llm_grade is not None:
             overall_score = round(LLM_BLEND_WEIGHT * llm_grade + (1 - LLM_BLEND_WEIGHT) * overall_score, 3)
         grade = _grade_from_score(overall_score)

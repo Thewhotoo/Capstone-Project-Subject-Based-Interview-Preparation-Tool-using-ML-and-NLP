@@ -24,7 +24,7 @@ cd main_cap/cap && python app.py                      # http://localhost:5000
 # prod-like
 docker compose up --build -d                          # app(waitress)+postgres16+redis7; Ollama on host
 # tests (from main_cap/cap)
-python -m pytest -q                                   # both suites: 1974 pass, 22 skip
+python -m pytest -q                                   # both suites: 1978 pass, 22 skip
 python -m pytest --ignore=resume_engine/tests -q      # app suite only
 python -m pytest resume_engine/tests -q               # resume engine only
 for f in test_*.js; do node "$f"; done                 # frontend (extracts functions from index.html)

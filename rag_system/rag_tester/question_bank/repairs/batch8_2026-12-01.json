@@ -1,0 +1,24 @@
+{
+ "about": "Batch 8 (2026-12-01): key points the question does not ask for. All 139 served questions WITHOUT labelled answers were read (labelled ones were left alone, so no benchmark label goes stale). Two unasked points are removed; four questions now ask for the point they already expected.",
+ "questions": {
+  "dbms.first_normal_form_1nf.hard2": {
+   "key_points": [{}, {}]
+  },
+  "dbms.inner_join.easy1": {
+   "reference_answer": "An inner join combines rows from two related tables using a join condition. It compares each row of the first table with each row of the second table and keeps only the pairs that satisfy the condition; the column values of each matching pair form one result row. Rows without a match are left out. It is the default join in SQL, so a plain JOIN is an inner join.",
+   "key_points": [{}, {}]
+  },
+  "dbms.boyce_codd_normal_form_bcnf.easy1": {
+   "question": "Explain what it means for a relation schema to be in Boyce-Codd Normal Form (BCNF), and how strict it is compared with 3NF."
+  },
+  "os.sjf_and_srtf_scheduling.medium1": {
+   "question": "Explain how SRTF differs from SJF, and what drawback SRTF has for longer processes."
+  },
+  "os.resource_allocation_graph.easy1": {
+   "question": "Explain what a claim edge is in a resource allocation graph, and when it must be declared."
+  },
+  "cn.mac_addressing.medium2": {
+   "question": "How does the uniqueness of MAC addresses ensure that data is delivered correctly within a LAN, and where does a network card's address come from?"
+  }
+ }
+}

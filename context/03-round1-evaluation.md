@@ -44,6 +44,7 @@ Evidence is cached (64 LRU) so the background re-grade only adds LLM calls.
 - Model: `CAP_FACT_CHECK_MODEL` or first installed of `PREFERRED_MODELS = (qwen3:8b, qwen3:4b, qwen2.5:3b)`; `CAP_OLLAMA_URL` default localhost:11434; `think=False` for qwen3; JSON-schema-constrained output; temp 0.
 - `check()`: LLM lists false general claims → a claim is CONFIRMED only if not a personal flip, not a technology-choice swap, NLI (`nli-deberta-v3-small`) contradiction ≥0.5 in BOTH directions, and a second LLM call says "incorrect". Only confirmed claims penalise/shown.
 - `grade()`: 0–4 rubric → /4.
+- `claim_only()`: asked only when the LLM would lift the evidence score by > 0.15 (`CLAIM_CHECK_LIFT`); "only claims to be good" → LLM grade dropped.
 - `llm_requirement.ensure_llm_ready()` uses this class at startup.
 
 ## Other Round 1 helpers

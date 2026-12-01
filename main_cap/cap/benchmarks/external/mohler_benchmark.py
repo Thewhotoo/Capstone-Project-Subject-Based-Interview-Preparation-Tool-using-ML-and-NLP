@@ -180,7 +180,7 @@ def scorer_two_stage():
         except Exception:
             return None
         record = {"answer": r["student_answer"], "score": g.score, "exchanges": [], "final_grade": g.to_dict(),
-                  "key_points": [{"point": k.point} for k in q.key_points]}
+                  "question": q.text, "reference_answer": q.reference_answer, "key_points": [{"point": k.point} for k in q.key_points]}
         out = llm_judge.blended(record, judged)
         return {"fast": g.score, "llm_holistic": out["llm_holistic"], "llm_points": out["llm_score"],
                 "wrong": bool(judged["wrong"]), "score": out["score"]}

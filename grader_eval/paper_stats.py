@@ -87,6 +87,7 @@ def blend(item, weight=llm_judge.LLM_WEIGHT, contra="conditional", wrong_cap=Tru
     returns exactly llm_judge.blended(...)["score"] (asserted in main())."""
     g, j = item["g"], item["judged"]
     record = {"answer": item["x"]["answer"], "score": g.score, "exchanges": [], "final_grade": g.to_dict(),
+              "question": item["q"].text, "reference_answer": item["q"].reference_answer,
               "key_points": [{"point": k.point} for k in item["q"].key_points]}
     full = llm_judge.blended(record, j)
     h = full["llm_holistic"] if llm == "holistic" else full["llm_score"]
@@ -204,6 +205,7 @@ def main():
         gold = [it["label"] for it in items]
         for it in items:   # sanity: the switchable blend equals the deployed one
             rec = {"answer": it["x"]["answer"], "score": it["g"].score, "exchanges": [], "final_grade": it["g"].to_dict(),
+                   "question": it["q"].text, "reference_answer": it["q"].reference_answer,
                    "key_points": [{"point": k.point} for k in it["q"].key_points]}
             assert abs(blend(it) - llm_judge.blended(rec, it["judged"])["score"]) < 1e-3
 

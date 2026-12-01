@@ -3277,7 +3277,7 @@
   "topic_coverage": "good",
   "question": "Explain what an inner join does in SQL.",
   "difficulty": "easy",
-  "reference_answer": "An Inner Join combines records from two related tables based on a join predicate. It compares each row of the first table with each row of the second table to find all pairs that satisfy the join condition. When the condition is met, the column values from both tables are combined into a result row. This is the default type of join in SQL, and it is also known as an Equijoin.",
+  "reference_answer": "An inner join combines rows from two related tables using a join condition. It compares each row of the first table with each row of the second table and keeps only the pairs that satisfy the condition; the column values of each matching pair form one result row. Rows without a match are left out. It is the default join in SQL, so a plain JOIN is an inner join.",
   "key_points": [
    {
     "point": "An inner join combines rows from two related tables using a join condition.",
@@ -3303,19 +3303,6 @@
      "it may take time with many rows",
      "large tables can slow things down",
      "it's expensive for big datasets"
-    ]
-   },
-   {
-    "point": "INNER JOIN is the default join, so a plain JOIN is an inner join.",
-    "quote": "The Inner Join is a default join; i.e., even if the 'Join' keyword is used instead of 'Inner Join', tables are joined using matching records of common columns, by default.",
-    "followup": "What is the difference between using 'Inner Join' and 'Join' in SQL?",
-    "followup_answer": "There is no difference in the result; both keywords produce the same behavior, which is to return only matching rows from both tables.",
-    "followup_replies": [
-     "same result",
-     "no difference",
-     "identical output",
-     "they behave the same",
-     "it's the same as inner join"
     ]
    }
   ],
@@ -3357,7 +3344,8 @@
   "curated": true,
   "interview_priority": 3,
   "repairs": [
-   "batch2_2026-10-03"
+   "batch2_2026-10-03",
+   "batch8_2026-12-01"
   ]
  },
  {
@@ -3493,19 +3481,6 @@
      "allows precise manipulation",
      "data is in one place"
     ]
-   },
-   {
-    "point": "Most relational DBMSs only allow tables that are in first normal form.",
-    "quote": "Most RDBMSs allow only those relations to be defined that are in First Normal Form",
-    "followup": "What would happen if a database schema violated the 1NF requirement for atomicity?",
-    "followup_answer": "A database schema that violates 1NF would not be compatible with standard relational database systems, leading to potential data integrity issues and difficulties in querying and maintaining the data.",
-    "followup_replies": [
-     "data integrity issues",
-     "can't use joins properly",
-     "no standard query support",
-     "hard to maintain",
-     "not relational anymore"
-    ]
    }
   ],
   "source_pages": [
@@ -3548,7 +3523,8 @@
   "curated": true,
   "interview_priority": 3,
   "repairs": [
-   "batch2_2026-10-03"
+   "batch2_2026-10-03",
+   "batch8_2026-12-01"
   ]
  },
  {
@@ -6765,7 +6741,7 @@
   "unit": "Normalization",
   "priority": "high",
   "topic_coverage": "good",
-  "question": "Explain what it means for a relation schema to be in Boyce-Codd Normal Form (BCNF).",
+  "question": "Explain what it means for a relation schema to be in Boyce-Codd Normal Form (BCNF), and how strict it is compared with 3NF.",
   "difficulty": "easy",
   "reference_answer": "A relation schema R is in Boyce-Codd Normal Form if, for every non-trivial dependency X -> A that holds in R, X is a superkey of R. In other words, only a key can determine other attributes. BCNF is stricter than 3NF: every BCNF relation is in 3NF, but 3NF also allows X -> A when A is a prime attribute. BCNF removes the redundancy and update anomalies caused by dependencies on non-keys.",
   "key_points": [
@@ -6840,7 +6816,8 @@
   "quality_score": 8,
   "quality_note": "points shortened (repair 5)",
   "repairs": [
-   "batch5_2026-10-25"
+   "batch5_2026-10-25",
+   "batch8_2026-12-01"
   ],
   "core_point": {
    "point": "A relation schema is in BCNF if for every functional dependency, the determinant is a superkey.",

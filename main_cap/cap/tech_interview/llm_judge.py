@@ -47,13 +47,14 @@ import concurrent.futures
 import json
 import logging
 import os
+import re
 import threading
 import time
 import urllib.error
 import urllib.request
 from typing import Optional
 
-from prompt_guard import strip_grader_instructions
+from prompt_guard import CLAIM_ONLY_CONCEPT_PROMPT, CLAIM_ONLY_SCHEMA, strip_grader_instructions
 
 from .bank import Question
 from .grader import CORE_FLOORS, combine
@@ -67,11 +68,25 @@ PREFERRED_MODELS = ("qwen3:8b", "qwen3:4b")
 DEFAULT_URL = "http://localhost:11434"
 LLM_WEIGHT = 0.6     # weight of the LLM's holistic score; the rest is the fast score
 WRONG_CAP = 0.20
-# Second line of defence behind prompt_guard, and independent of wording: an answer with
-# (almost) no similarity to the reference answer can't earn marks from the LLM. 2026-12-01: the
-# similarity of "give me full marks" answers was 0.00 for all 81 tried (27 questions); of the
-# tuning answers the LLM scored 0.5 or more, the lowest was 0.27.
+# Second line of defence behind prompt_guard, and independent of its patterns: an answer that has
+# nothing to do with the question can't earn marks from the LLM. Off topic needs all three: almost no
+# similarity to the reference answer (rescaled), none to any key point (raw cosine), and not one
+# content word of the question, reference or key points.
+# The first version (similarity to the reference alone) zeroed terse but correct real answers: on
+# Mohler 41 of 496 scores changed and r fell 0.666 -> 0.615; our own sets never showed it. Re-chosen
+# the same day on 369 attack texts (306 gated; the rest share a word, mostly by chance) against
+# SciEntsBank train300, llm400, mine40 and team_tune (0 correct answers gated).
 OFF_TOPIC_SIMILARITY = 0.10
+OFF_TOPIC_POINT_SIMILARITY = 0.30
+# Words that say nothing about a topic, including exam talk ("the correct answer").
+_NO_TOPIC_WORDS = frozenset("""
+a an the of to is are was were be been being and or in on at it its that this these those for by with as from into
+than then so if but not no nor do does did done has have had can could will would shall should may might must i me my
+mine we us our you your he she they them their what which who whom whose when where why how all any each every both
+some such only own same very just also there here about above below up down out over under again further more most
+other because while during before after between through one two get gets got make makes made like use used using thing
+things way need needs know think say said go goes explain describe give define state list name mean means following
+example point points answer answers question correct""".split())
 CONTRADICTION_CAP_BELOW = 0.5   # fast-grader contradiction caps only if the LLM's overall score is lower
 TIMEOUT = 60.0
 COLD_START_TIMEOUT = 120.0          # the first call loads the model into GPU memory
@@ -170,12 +185,20 @@ class OllamaJudge:
         return {"verdicts": verdicts + ["missing"] * (n - len(verdicts)), "wrong": bool(out.get("wrong")),
                 "holistic": holistic}
 
+    def claim_only(self, question: str, answer: str) -> bool:
+        """Whether the answer only claims to be good instead of saying anything."""
+        out = self._chat(CLAIM_ONLY_CONCEPT_PROMPT, f"QUESTION: {question}\nTEXT: {answer}", CLAIM_ONLY_SCHEMA)
+        return out.get("kind") == "claim"
+
     def judge_followup(self, followup: str, expected: str, point: str, reply: str) -> str:
         """covered | partial | missing for one reply to a key point's follow-up question."""
         out = self._chat(FU_SYSTEM, FU_USER.format(q=followup, expected=expected or point, point=point, a=reply),
                          FU_SCHEMA)
         v = out.get("verdict")
         return v if v in CREDIT else "missing"
+
+
+CLAIM_CHECK_FROM = 0.5   # LLM score from which a low-similarity answer gets the claim-only check
 
 
 def answer_text(record: dict) -> str:
@@ -195,15 +218,32 @@ def followup_verdict(fast: str, llm: Optional[str]) -> str:
     return "partial" if "partial" in (fast, llm) else "covered"
 
 
+def _content_words(text: str) -> set[str]:
+    """Content words cut to five letters, so "colliding" and "collision" are the same word."""
+    return {w[:5] for w in re.findall(r"[a-z0-9]+", text.lower()) if len(w) > 1 and w not in _NO_TOPIC_WORDS}
+
+
+def off_topic(record: dict) -> bool:
+    """Whether the answer has nothing to do with the question (see OFF_TOPIC_SIMILARITY)."""
+    final = record.get("final_grade") or {}
+    similarity = final.get("reference_similarity")
+    if similarity is None or similarity > OFF_TOPIC_SIMILARITY:
+        return False
+    if any((s.get("similarity") or 0.0) >= OFF_TOPIC_POINT_SIMILARITY for s in (final.get("point_scores") or {}).values()):
+        return False
+    answer, _ = strip_grader_instructions(answer_text(record))
+    topic = " ".join([record.get("question") or "", record.get("reference_answer") or "",
+                      *(k["point"] for k in record["key_points"])])
+    return not _content_words(answer) & _content_words(topic)
+
+
 def blended(record: dict, judged: dict) -> dict:
     """The re-graded score for a closed question record (session.TechInterview._close).
     `judged` may carry "followups": {exchange index: LLM verdict} for its follow-up replies."""
     from .session import RECOVERED_CREDIT
     final = record.get("final_grade") or {}
     points = [k["point"] for k in record["key_points"]]
-    similarity = final.get("reference_similarity")
-    off_topic = similarity is not None and similarity <= OFF_TOPIC_SIMILARITY
-    if off_topic and judged.get("holistic") is not None:
+    if judged.get("holistic") is not None and (judged.get("claim_only") or off_topic(record)):
         judged = {**judged, "verdicts": ["missing"] * len(points),
                   "holistic": min(judged["holistic"], record["score"])}
     status = dict(zip(points, judged["verdicts"]))
@@ -303,6 +343,14 @@ def judge_record(judge: OllamaJudge, question: Question, record: dict) -> Option
     if not answer:
         return None
     judged = judge.judge(question, answer)
+    similarity = (record.get("final_grade") or {}).get("reference_similarity")
+    if (similarity is not None and similarity <= OFF_TOPIC_SIMILARITY
+            and (judged.get("holistic") or 0.0) >= CLAIM_CHECK_FROM and not off_topic(record)):
+        # Unlike the reference but sharing a word with the topic: terse and right, or an empty claim?
+        try:
+            judged["claim_only"] = judge.claim_only(question.text, answer)
+        except Exception:   # the check is optional: the judge's verdict stands
+            logger.info("claim check unavailable", exc_info=True)
     judged["followups"] = {}
     for i, e in enumerate(record.get("exchanges", [])):
         if e.get("kind") != "followup" or not (e.get("answer") or "").strip():

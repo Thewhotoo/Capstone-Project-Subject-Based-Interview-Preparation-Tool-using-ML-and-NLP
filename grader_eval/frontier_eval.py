@@ -132,6 +132,7 @@ def report(sets: list[str]) -> None:
             out = None
             if judge is not None:
                 rec = {"answer": x["answer"], "score": g.score, "exchanges": [], "final_grade": g.to_dict(),
+                       "question": q.text, "reference_answer": q.reference_answer,
                        "key_points": [{"point": k.point} for k in q.key_points]}
                 out = llm_judge.blended(rec, judge.judge(q, x["answer"]))
             blend_s.append(out["score"] if out else g.score)

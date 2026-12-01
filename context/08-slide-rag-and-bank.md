@@ -23,7 +23,7 @@ Hardware used: RTX 5050 8 GB, CUDA 13. Ollama `qwen3:8b` Q4_K_M (~45 tok/s).
 3. `rank_bank.py`: confidence from signals (support, judge, quotes, grounding, first_try …); below threshold → `active: false`. Hand-reviewed questions (`quality_score` set) keep their `active` flag.
 4. `enrich_bank.py`: per key point `variants` (informal phrasings) and `followup_replies` (short correct replies); `core_point`. `--no-generate` re-applies cache.
 5. `interview_priority.py`: hand-assigned tier 3/2/1 per topic → `interview_priority`.
-6. `apply_repairs.py question_bank/repairs/<batch>.json [--dry-run]`: hand edits by question id (quality_score, quality_note, reference_answer, active, question, difficulty, key_points…); changed points drop their variants; each point re-checked against its quote (MiniLM ≥ .35). Batches 1–7 exist (2026-10-03, 2026-10-25).
+6. `apply_repairs.py question_bank/repairs/<batch>.json [--dry-run]`: hand edits by question id (quality_score, quality_note, reference_answer, active, question, difficulty, key_points…); changed points drop their variants; each point re-checked against its quote (MiniLM ≥ .35). Batches 1–8 exist (2026-10-03, 2026-10-25, 2026-12-01).
 Order to rebuild: build → topics → qbank → rank_bank → enrich_bank → interview_priority (→ apply_repairs).
 
 ## Bank JSON (one array per subject: cn, dbms, dsa, ooad, os)

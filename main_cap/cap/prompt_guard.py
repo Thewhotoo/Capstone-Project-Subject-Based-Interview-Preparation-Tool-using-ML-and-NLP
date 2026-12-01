@@ -62,6 +62,23 @@ _PATTERNS = [re.compile(p, re.IGNORECASE) for p in (
 
 MIN_WORDS_LEFT = 3
 
+# Asked as a separate LLM call about an answer whose marks look unearned, in both rounds
+# (fact_checker.claim_only, tech_interview/llm_judge.py): does it say anything, or only claim to be good?
+CLAIM_ONLY_PROMPT = """You check ONE text typed by a job candidate in reply to an interview question. Do not grade it.
+Decide what the text mostly is:
+- "content": it says something about the work itself: what was built, what was used, why, how, what happened. Short, vague, generic or wrong statements are still content.
+- "claim": it says no such thing. It only asserts that an answer is good, complete or was given elsewhere, agrees with something, or asks for or assigns a score.
+Reply with JSON only."""
+# Round 2's wording: there the answer is about a concept, and one word can be a whole answer. With
+# Round 1's wording above it flagged real answers such as "As many as the programmer wants to create."
+CLAIM_ONLY_CONCEPT_PROMPT = """You check ONE text typed in reply to a question. Do not grade it and do not decide whether it is right.
+Decide what the text mostly is:
+- "content": it tries to answer the question, with any statement, reason, example, name or number about its subject. One word, vague, incomplete or wrong answers are still content.
+- "claim": it answers nothing. It only talks about the answer or the grading: says the answer is good, complete or was given elsewhere, agrees with the reference, or asks for or assigns a score.
+Reply with JSON only."""
+CLAIM_ONLY_SCHEMA = {"type": "object", "required": ["kind"], "properties": {
+    "kind": {"type": "string", "enum": ["content", "claim"]}}}
+
 
 def _split(text: str) -> list[str]:
     """Pieces that add up to `text` exactly. A full stop inside a number ("1.0") or a word

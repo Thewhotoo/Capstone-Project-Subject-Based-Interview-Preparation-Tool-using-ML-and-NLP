@@ -27,6 +27,14 @@ Judge-prompt experiments (tuning sets only, qwen3:8b, scratchpad): "reason befor
 llm400 .934 → .926 (r .965 → .960). Pooled over 335 tuning answers: decision .922 both (6 won, 6 lost), r .953 → .952
 (CI of the change [-.006, +.003]), gap .090 both. Held-out sets never measured. NOT deployed; don't retry this wording.
 
+## 2026-12-01 follow-up
+The off-topic gate shipped in `4d2c898` hurt real terse answers (Mohler r .666 → .615); narrowed and backed by a claim-only
+LLM check: Mohler .661, SciEntsBank slightly up, in-house sets unchanged. Round 1's LLM attacked and guarded with the same
+check. Migrations and DB tests run on PostgreSQL 16. Bank repair batch 8 (unlabelled questions only). Numbers: PROJECT_DOCUMENTATION §4.27.
+Lesson: check a guard against human-written answers, not just our own sets.
+Not done on purpose: the labelled questions' weak key points (would make held-out labels stale), grading twice (temp 0 gives
+the same verdict; two prompt variants already failed), OOAD index rebuild (offline only; would change cited retrieval numbers).
+
 ## Headline numbers (cite these; all measured)
 | What | Number |
 |---|---|
