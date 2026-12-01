@@ -1,4 +1,4 @@
-# 13 — Current status, decisions, open work (as of 2026-11-27, main = `8496212`)
+# 13 — Current status, decisions, open work (as of 2026-12-01, main = `4d2c898`)
 
 ## State right now
 - main is clean, pushed, CI green at `99bdba9`. Local == GitHub main.
@@ -17,7 +17,7 @@ Evaluation + paper strengthening for a conference submission; full list in `pape
 SciEntsBank finished 2026-11-27 (foreground chunks of 9.5 min avoid the low-memory reaper). Paper v4 compiles with
 tectonic (scratchpad) to 9 pages, no overfull boxes; PDF at repo root (untracked).
 
-## 2026-12-01 session (NOT committed yet; all checks pass)
+## 2026-12-01 session (committed as `4d2c898`)
 Reliability, security, practice options, linked rounds, PDF, data export, prompt-injection guard: `PROJECT_DOCUMENTATION.md`
 §4.27. Baseline before the changes: 1,901 pass, 22 skip. After: 1,974 pass, 22 skip; slide_rag 19; 11 JS files;
 migration upgrade/check/downgrade on SQLite (not Postgres); `benchmark.py --llm` no regressions; 64 injection attacks end

@@ -2,7 +2,7 @@
 
 > Context pack for Claude Code sessions (committed in `context/`). Personal settings live in each person's own
 > `CLAUDE.local.md` at the repo root (not committed).
-> Verified against commit `8496212` (2026-11-27). To see what changed since:
+> Verified against commit `4d2c898` (2026-12-01). To see what changed since:
 > `git log --oneline 99bdba9..HEAD` and `git diff 99bdba9 -- <paths in the file you're reading>`.
 > Facts here come from the CODE. Where docs/docstrings disagree, see `12-gotchas-and-drift.md`.
 
@@ -24,7 +24,7 @@ cd main_cap/cap && python app.py                      # http://localhost:5000
 # prod-like
 docker compose up --build -d                          # app(waitress)+postgres16+redis7; Ollama on host
 # tests (from main_cap/cap)
-python -m pytest -q                                   # both suites: 1901 pass, 22 skip (1432 + 491 collected)
+python -m pytest -q                                   # both suites: 1974 pass, 22 skip
 python -m pytest --ignore=resume_engine/tests -q      # app suite only
 python -m pytest resume_engine/tests -q               # resume engine only
 for f in test_*.js; do node "$f"; done                 # frontend (extracts functions from index.html)
