@@ -23,8 +23,9 @@ Reliability, security, practice options, linked rounds, PDF, data export, prompt
 migration upgrade/check/downgrade on SQLite (not Postgres); `benchmark.py --llm` no regressions; 64 injection attacks end
 at 0.0; real-browser run. Don't run the suite and an Ollama job together: the laptop ran out of memory.
 Judge-prompt experiments (tuning sets only, qwen3:8b, scratchpad): "reason before verdict" much worse (mine40 decision
-.88 → .56, r .929 → .800), dropped. "Calibrated score rubric" better on team_tune (decision .894 → .924, r .909 → .925,
-gap .128 → .111), level on mine40; llm400 unfinished, held-out sets not touched. NOT deployed: it would change the paper's numbers.
+.88 → .56, r .929 → .800), dropped. "Calibrated score rubric" finished, no gain: team_tune decision .894 → .924 but
+llm400 .934 → .926 (r .965 → .960). Pooled over 335 tuning answers: decision .922 both (6 won, 6 lost), r .953 → .952
+(CI of the change [-.006, +.003]), gap .090 both. Held-out sets never measured. NOT deployed; don't retry this wording.
 
 ## Headline numbers (cite these; all measured)
 | What | Number |
