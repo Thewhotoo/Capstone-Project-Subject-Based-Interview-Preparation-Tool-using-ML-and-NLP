@@ -19,11 +19,12 @@ import pytest
 @pytest.fixture(autouse=True)
 def _reset_login_rate_limit():
     """Every test logs in from the same address, so failed-login counts (account_routes'
-    rate limit) would add up across tests; start each test with none."""
+    rate limit) and the other rate limits (web_security.limited) would add up across tests;
+    start each test with none."""
     yield
     from live_store import get_store
     store = get_store()
     data = getattr(store, "_data", None)
     if isinstance(data, dict):
-        for key in [k for k in data if k.startswith("loginfail:")]:
+        for key in [k for k in data if k.startswith(("loginfail:", "rate:"))]:
             data.pop(key, None)

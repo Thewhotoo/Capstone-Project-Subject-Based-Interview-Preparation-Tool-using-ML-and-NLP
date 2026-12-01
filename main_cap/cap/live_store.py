@@ -40,6 +40,7 @@ logger = logging.getLogger(__name__)
 TTL_SECONDS = 2 * 60 * 60
 KEY_PREFIX = "cap:"
 LOCK_TIMEOUT_SECONDS = 60          # a lock is released after this even if its holder died
+SWEEP_SECONDS = 10 * 60            # memory store: how often expired records are dropped on a write
 
 
 class MemoryLiveStore:
@@ -48,7 +49,19 @@ class MemoryLiveStore:
     def __init__(self) -> None:
         self._data: dict[str, tuple[float, str]] = {}   # key -> (expires at, JSON)
         self._guard = threading.Lock()
-        self._locks: dict[str, threading.RLock] = {}
+        # key -> [lock, number of threads holding or waiting for it]; removed at zero
+        self._locks: dict[str, list] = {}
+        self._next_sweep = time.monotonic() + SWEEP_SECONDS
+
+    def _sweep(self, now: float) -> None:
+        """Drop expired records (call with `_guard` held). A record nobody reads again
+        (an abandoned interview, a late re-grade) was kept forever before this: get()
+        only drops the key it is asked for."""
+        if now < self._next_sweep:
+            return
+        self._next_sweep = now + SWEEP_SECONDS
+        for key in [k for k, (expires, _) in self._data.items() if expires < now]:
+            del self._data[key]
 
     def get(self, key: str) -> Optional[dict]:
         with self._guard:
@@ -63,7 +76,9 @@ class MemoryLiveStore:
     def put(self, key: str, value: dict, ttl: int = TTL_SECONDS) -> None:
         encoded = json.dumps(value)
         with self._guard:
-            self._data[key] = (time.monotonic() + ttl, encoded)
+            now = time.monotonic()
+            self._sweep(now)
+            self._data[key] = (now + ttl, encoded)
 
     def delete(self, key: str) -> None:
         with self._guard:
@@ -72,9 +87,16 @@ class MemoryLiveStore:
     @contextmanager
     def lock(self, key: str) -> Iterator[None]:
         with self._guard:
-            lock = self._locks.setdefault(key, threading.RLock())
-        with lock:
-            yield
+            entry = self._locks.setdefault(key, [threading.RLock(), 0])
+            entry[1] += 1
+        try:
+            with entry[0]:
+                yield
+        finally:
+            with self._guard:      # one lock per interview ever held would add up forever
+                entry[1] -= 1
+                if entry[1] == 0:
+                    self._locks.pop(key, None)
 
     def clear(self) -> None:
         with self._guard:

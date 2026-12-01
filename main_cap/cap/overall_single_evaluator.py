@@ -1,6 +1,7 @@
 """
-Overall Single Evaluator — V3 Single-Overall-Score Architecture (isolated,
-additive, NOT DEPLOYED).
+Overall Single Evaluator — V3 Single-Overall-Score Architecture. DEPLOYED as part
+of the Tier 1 fallback (0.8 x this model + 0.2 x the heuristic evaluator), used when
+the evidence evaluator (Tier 0) is off and the v5_1088 weights are installed.
 
 `OverallSingleEvaluator` implements the SAME, UNCHANGED `evaluator.Evaluator`
 Protocol every other evaluator in this codebase does (`HeuristicEvaluator`,
@@ -25,13 +26,7 @@ WHAT IT COMBINES (per this redesign's spec):
     dimensions (`HeuristicDiagnosticsEngine.claims`), so the feedback text
     a candidate sees is consistent with the dimension breakdown they see.
 
-NOT DEPLOYED: this evaluator is not registered anywhere, not imported by
-`deployment_evaluator.py`, `hybrid_evaluator.py`, or `evaluator_registry.py`,
-and does not change which evaluator is currently active in production (A2
-via `HybridEvaluator`, see `deployment_evaluator.py`). It exists purely as a
-new, isolated, fully-tested implementation pending its own review/rollout
-decision — same discipline `model_evaluator.TrainedEvaluator` followed
-before A2's own cutover.
+Which evaluator is active is decided only in `deployment_evaluator.py`.
 """
 
 from __future__ import annotations

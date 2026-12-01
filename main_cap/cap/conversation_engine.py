@@ -133,6 +133,9 @@ _regrade_futures_lock = threading.Lock()
 # the model -- checked at most every AVAILABILITY_RECHECK_SECONDS, so a machine without Ollama
 # does no extra work at all; "1" always queues (useful for testing the fallback); "0" never.
 AVAILABILITY_RECHECK_SECONDS = 300.0
+# ...but a "not available" answer is rechecked sooner, so starting Ollama after the app
+# (or a first check that timed out while a model was loading) costs seconds, not 5 minutes.
+UNAVAILABLE_RECHECK_SECONDS = 30.0
 _availability = {"checked_at": None, "available": False}
 
 
@@ -143,7 +146,8 @@ def _llm_regrade_enabled() -> bool:
     if mode != "auto":
         return False
     now = time.monotonic()
-    if _availability["checked_at"] is None or now - _availability["checked_at"] > AVAILABILITY_RECHECK_SECONDS:
+    recheck = AVAILABILITY_RECHECK_SECONDS if _availability["available"] else UNAVAILABLE_RECHECK_SECONDS
+    if _availability["checked_at"] is None or now - _availability["checked_at"] > recheck:
         try:
             from fact_checker import OllamaFactChecker
             _availability["available"] = OllamaFactChecker().available()
@@ -194,10 +198,14 @@ def _queue_regrade(conversation_id: str, session: dict, index: int, request, res
         logger.warning("could not queue LLM re-grade", exc_info=True)
 
 
-def _final_results(conversation_id: str, results: list, wait: bool) -> tuple[list, int]:
+def _final_results(conversation_id: str, results: list, wait: bool) -> tuple[list, int, list[int]]:
     """Ledger results with finished re-grades swapped in. With `wait`, gives this
     process's pending re-grades up to REGRADE_WAIT_SECONDS in total; anything
-    unfinished keeps its fast score. Returns (results, number_regraded)."""
+    unfinished keeps its fast score for now and is left running: its index is returned,
+    and session_history.apply_late_regrades picks the result up when it lands. Without
+    `wait` (an abandoned interview) queued re-grades are cancelled, so they don't hold
+    the GPU back from the interview that replaced this one.
+    Returns (results, number_regraded, indices still pending)."""
     results = list(results)
     with _regrade_futures_lock:
         mine = {i: _regrade_futures.pop((conversation_id, i)) for i in range(len(results))
@@ -207,7 +215,12 @@ def _final_results(conversation_id: str, results: list, wait: bool) -> tuple[lis
         try:
             future.result(timeout=max(0.0, deadline - time.monotonic()))
         except Exception:  # timeout or a failed re-grade: keep the fast result
-            future.cancel()
+            if not wait:
+                future.cancel()
+        except concurrent.futures.CancelledError:   # a BaseException in older Pythons
+            pass
+    # before reading the store: one that finishes in between must not count as neither
+    pending = [i for i, future in mine.items() if wait and not future.done()]
     store = get_store()
     regraded = 0
     for index in range(len(results)):
@@ -220,7 +233,23 @@ def _final_results(conversation_id: str, results: list, wait: bool) -> tuple[lis
             regraded += 1
         except Exception:
             logger.warning("ignoring an unreadable LLM re-grade", exc_info=True)
-    return results, regraded
+    return results, regraded, pending
+
+
+def take_late_regrade(conversation_id: str, index: int) -> dict | None:
+    """The evaluation payload of a re-grade that finished after its interview ended
+    (None while it hasn't), removed from the live store. The turn's own saved fields
+    (improved_answer, coaching_note, ...) are not part of it."""
+    store = get_store()
+    stored = store.get(_regrade_key(conversation_id, index))
+    if stored is None:
+        return None
+    store.delete(_regrade_key(conversation_id, index))
+    try:
+        return _result_payload(EvaluationResult.model_validate(stored))
+    except Exception:
+        logger.warning("ignoring an unreadable late LLM re-grade", exc_info=True)
+        return None
 
 
 # Session-integrity rules (full screen, no tab/window switching, no
@@ -496,7 +525,30 @@ def evaluator_info(conversation_id: str) -> tuple[str, str] | None:
     return name, version
 
 
-def advance_conversation(conversation_id: str, answer: str) -> tuple[dict, int]:
+def _repeated_reply(record: dict, turn_number: int | None) -> tuple[dict, int] | None:
+    """The response to give instead of grading, when the browser says which question it is
+    answering (`turn_number`) and that question is no longer the one on screen. None = the
+    answer is for the current question, so grade it.
+
+    Without this, an answer sent twice -- a connection that dropped after the server had
+    graded it, so the page offered "send it again" -- was graded a second time as the
+    answer to the NEXT question. A repeat of the last answer gets the same response again;
+    anything else out of step is refused with the question the server is on."""
+    if turn_number is None:
+        return None
+    last = record.get("last_reply")
+    current = record["current_question"]
+    if not record["ended"] and turn_number == current["turn_number"]:
+        return None
+    if last is not None and turn_number == last["turn_number"]:
+        return last["payload"], 200
+    if record["ended"]:
+        return None
+    return {"error": "That answer was for an earlier question.", "current_question": current}, 409
+
+
+def advance_conversation(conversation_id: str, answer: str,
+                         turn_number: int | None = None) -> tuple[dict, int]:
     """
     Submit an answer for the current question and receive the next one (or
     completion). Phase 3 addition: the answer is now evaluated — an
@@ -504,19 +556,25 @@ def advance_conversation(conversation_id: str, answer: str) -> tuple[dict, int]:
     passed to the session's pinned `Evaluator`, and the resulting
     `EvaluationResult` is appended to the session's Evaluation Ledger.
 
-    This does NOT change the conversation's control flow: the current
-    specification is still unconditionally marked COVERED regardless of
-    what the evaluation found (no adaptive probing/skipping yet — that
-    remains the Adaptive Controller's job, still out of scope), and
-    `ConversationMemory` still only ever receives answer-length metadata,
-    never a score (Phase 2's approved boundary, untouched).
+    The score changes the flow in exactly one place: with adaptive
+    follow-ups on (the live app), a weak-but-real answer gets one probe on
+    the same topic first (`_wants_followup`). Otherwise the specification
+    is marked COVERED whatever the score was, and `ConversationMemory`
+    still only ever receives answer-length metadata, never a score.
+
+    `turn_number` is the question the answer is for, as the browser saw it;
+    it makes re-sending an answer safe (`_repeated_reply`). None (older
+    callers) skips the check.
     """
     with get_store().lock(_key(conversation_id)):
         session = _load(conversation_id)
         if session is None:
             return {"error": "Invalid or expired conversation"}, 404
+        repeated = _repeated_reply(session["record"], turn_number)
+        if repeated is not None:
+            return repeated
         if session["ended"]:
-            return {"status": "completed"}, 200
+            return {"status": "completed", "next_question": None, "is_completed": True}, 200
         try:
             return _advance(conversation_id, session, answer)
         except Exception:
@@ -593,14 +651,13 @@ def _advance(conversation_id: str, session: dict, answer: str) -> tuple[dict, in
         session["current_variant_idx"] = followup_variant
         # same topic -> last_category unchanged; spec not advanced (probed again)
         record["current_question"] = _question_payload(followup_q)
-        _save(conversation_id, session)
-        return {
+        return _reply(conversation_id, session, current_question, {
             "status": "success",
             "next_question": _question_payload(followup_q),
             "is_completed": False,
             "turn_number": memory.turn_count() + 1,
             "evaluation": turn_evaluation,
-        }, 200
+        })
 
     # Move on: cover this topic and select the next one (original behavior).
     planner.advance(spec_id, UnitStatus.COVERED)
@@ -608,12 +665,11 @@ def _advance(conversation_id: str, session: dict, answer: str) -> tuple[dict, in
 
     if next_spec is None:
         session["ended"] = record["ended"] = True
-        _save(conversation_id, session)
-        return {
+        return _reply(conversation_id, session, current_question, {
             "status": "success", "next_question": None, "is_completed": True,
             "turn_number": memory.turn_count(),
             "evaluation": turn_evaluation,
-        }, 200
+        })
 
     next_turn_number = memory.turn_count() + 1
     next_question, next_variant_idx = question_realizer.realize(next_spec, memory, next_turn_number)
@@ -621,15 +677,21 @@ def _advance(conversation_id: str, session: dict, answer: str) -> tuple[dict, in
     session["current_variant_idx"] = next_variant_idx
     session["last_category"] = next_spec.category
     record["current_question"] = _question_payload(next_question)
-    _save(conversation_id, session)
-
-    return {
+    return _reply(conversation_id, session, current_question, {
         "status": "success",
         "next_question": _question_payload(next_question),
         "is_completed": False,
         "turn_number": next_turn_number,
         "evaluation": turn_evaluation,
-    }, 200
+    })
+
+
+def _reply(conversation_id: str, session: dict, answered: InterviewQuestion, payload: dict) -> tuple[dict, int]:
+    """Save the conversation together with the response to this answer, so a repeat of
+    the same answer can be given the same response (`_repeated_reply`)."""
+    session["record"]["last_reply"] = {"turn_number": answered.turn_number, "payload": payload}
+    _save(conversation_id, session)
+    return payload, 200
 
 
 # Only attributes shown to the candidate; the rest are keyword-presence heuristics
@@ -698,7 +760,7 @@ def end_conversation(conversation_id: str, integrity: dict | None = None,
     ledger: EvaluationLedger = session["evaluation_ledger"]
     # `wait_for_regrades`: the /end route waits briefly for background LLM re-grades;
     # abandonment clean-up does not (nobody is waiting for that report).
-    results, regraded = _final_results(conversation_id, ledger.all(), wait_for_regrades)
+    results, regraded, pending = _final_results(conversation_id, ledger.all(), wait_for_regrades)
 
     summary = {
         "status": "success",
@@ -720,6 +782,7 @@ def end_conversation(conversation_id: str, integrity: dict | None = None,
         ],
         "evaluations": [_result_payload(r) for r in results],
         "regraded_turns": regraded,
+        "pending_regrades": pending,
         "integrity": sanitize_integrity(integrity),
     }
     # Data-driven end-of-session feedback (interview_feedback.py): pure

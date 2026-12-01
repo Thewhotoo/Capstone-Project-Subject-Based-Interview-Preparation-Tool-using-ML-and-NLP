@@ -71,7 +71,7 @@ The **target users** are students and early-career engineers preparing for place
 
 The **core value proposition** has three parts:
 1. **Resume-specific questioning**: a deterministic planner guarantees that every question comes from the resume and can be explained after the fact.
-2. **Explainable scoring**: every score carries a reasoning trail, evidence-linked claims and version metadata. It is produced by `ResumeEvidenceEvaluator` (scoring v2: explanation, implementation-level specificity, concrete detail and ownership, with keyword-list and textbook penalties), behind a non-answer gate. When Ollama is running, a local LLM (qwen3:4b) re-grades each answer in the background with a fact check and a rubric grade, and the report uses those grades. Fallbacks: `AveragedEvaluator` (0.8 × a fine-tuned **DeBERTa-v3** overall-score model + 0.2 × a deterministic heuristic evaluator), then the heuristic alone.
+2. **Explainable scoring**: every score carries a reasoning trail, evidence-linked claims and version metadata. It is produced by `ResumeEvidenceEvaluator` (scoring v2: explanation, implementation-level specificity, concrete detail and ownership, with keyword-list and textbook penalties), behind a non-answer gate. When Ollama is running, a local LLM (qwen3:8b, or qwen3:4b on smaller GPUs) re-grades each answer in the background with a fact check and a rubric grade, and the report uses those grades. Fallbacks: `AveragedEvaluator` (0.8 × a fine-tuned **DeBERTa-v3** overall-score model + 0.2 × a deterministic heuristic evaluator), then the heuristic alone.
 3. **No paid API on the runtime path**: resume parsing moved from a single Gemini call to a fully deterministic, local 8-stage **Resume Intelligence Engine**, and the entire discussion runs locally.
 
 The repository also contains a substantial **ML research track**: synthetic dataset generation, labeling, training infrastructure and five experiment rounds, plus the Colab training scripts and datasets of the deployed v5 model. This track produced the deployed DeBERTa checkpoint. Older exploratory subsystems (the page-per-chunk RAG generator, a resume domain classifier, a parser benchmark harness, the v1 discussion engine) were removed on 2026-10-25/26 (§4.14); the archived RoBERTa classifiers are kept outside the repository (§4.15).
@@ -157,7 +157,7 @@ Packages the code imports that are **missing from `Requirements_Global.txt`**: `
 | `cross-encoder/nli-deberta-v3-base` | Technical-interview grader: key-point entailment (`tech_interview/grader.py`) |
 | `cross-encoder/ms-marco-MiniLM-L-6-v2` | Slide retrieval reranker |
 | `Qwen/Qwen3-VL-2B-Instruct` | Slide pipeline Stage 3: reads diagrams, tables, formulas and picture-only slides (local, bf16, ~4.3 GB, fits 8 GB VRAM, ~10 s per slide). Run on CN's picture/table slides so far |
-| `qwen3:8b` via **Ollama** (GGUF Q4_K_M, llama.cpp engine) | Question-bank generator and judge (`slide_rag/qbank.py`, `llm_client.py`). Runs 100% on the RTX 5050 (~6.2 GB VRAM, 8,192-token context), ~45 tokens/s. Offline only — the app never calls it |
+| `qwen3:8b` via **Ollama** (GGUF Q4_K_M, llama.cpp engine) | Question-bank generator and judge (`slide_rag/qbank.py`, `llm_client.py`). Runs 100% on the RTX 5050 (~6.2 GB VRAM, 8,192-token context), ~45 tokens/s. The app uses the same model to re-grade answers in both rounds (`fact_checker.py`, `tech_interview/llm_judge.py`) |
 | `Qwen/Qwen3-8B` (4-bit NF4, bitsandbytes) | Earlier feasibility test only (`slide_rag/llm_smoke_test.py`: ~16 tokens/s); replaced by Ollama, which is ~2.7× faster |
 | RapidOCR (ONNX) models | Slide pipeline: OCR of picture-only slides |
 | `distilroberta-base` | RoBERTa intent/difficulty/topic classifiers (weights not in repo) |
@@ -344,7 +344,7 @@ Flow invariants:
 - **SQLite** (local file) by default; in production mode **PostgreSQL** and **Redis** (§4.26). There is no queue service.
 
 ### 3.6 Deployment / runtime architecture
-- **Two ways to run:** `docker compose up --build -d` from the repository root is **the default** (production mode, below): Docker builds Python, every package and every model into the image, so nothing else is installed by hand. `python app.py` from `main_cap/cap/` (Flask's development server: `app.run(debug=False, port=5000, threaded=True, use_reloader=False)`) is for working on the code and running the tests. There is no CI or cloud config.
+- **Two ways to run:** `docker compose up --build -d` from the repository root is **the default** (production mode, below): Docker builds Python, every package and every model into the image, so nothing else is installed by hand. `python app.py` from `main_cap/cap/` (Flask's development server: `app.run(debug=False, port=5000, threaded=True, use_reloader=False)`) is for working on the code and running the tests. CI runs on GitHub Actions (§7, item 2); there is no cloud config.
 - **Startup sequence:**
   1. load `.env`;
   2. `bootstrap_production_evaluator()`;
@@ -908,21 +908,22 @@ Planner over 36 profiles → CoverageUnit pool
 1. `load_dotenv(main_cap/cap/.env)`; an INFO log if `GEMINI_API_KEY` is unset (expected).
 2. `deployment_evaluator.bootstrap_production_evaluator()`.
 3. `Flask(__name__, template_folder="templates", static_folder="static")`.
-4. `init_accounts(app)` (database, migrations, secret key, Flask-Login, accounts routes, 413 handler), `register_blueprint(sessions_bp)`, `abandon_all_open_sessions()`.
+4. `web_security.init_security(app)` (§4.27), then `init_accounts(app)` (database, migrations, secret key, Flask-Login, accounts routes, 413 handler), `register_blueprint(sessions_bp)`, `abandon_all_open_sessions()`.
 5. `_require_login_for_api` (`before_request`): every `/api/*` path answers **401** without a session, except `/api/auth/login` and `/api/auth/signup`. `/` and `/health` stay public.
-6. Profile sessions in the live store (`_put_profile_session` / `_profile_session` / `_get_profile`: profile session id → `{profile, user_id, resume_id}`, §4.26).
+6. Profile sessions in the live store (`_put_profile_session` / `_profile_session`: profile session id → `{profile, user_id, resume_id}`, §4.26).
 
 **Routes** (the accounts and history routes are in §4.20–4.21):
 | Route | Method | Used by the UI | Summary |
 |---|---|---|---|
 | `/` | GET | ✅ | Serves `index.html` |
-| `/health` | GET | — | `{"status":"ok"}` |
+| `/health` | GET | — | `{"status":"ok"}` (process is up; no dependencies) |
+| `/health/ready` | GET | — | Database, live store and question bank usable? 503 if not; also reports whether the LLM re-grade is on |
 | `/api/resumes/<id>/use` | POST | ✅ | Loads a **saved** resume's parsed profile into a profile session (live store; no upload, no re-parse) and returns `profile_to_frontend_format` + `session_id` + `resume`. Other users' ids → 404 |
 | `/api/classify-resume` | POST (multipart `file`) | ✅ | Main-page upload: `account_routes.add_resume_for_user` stores, parses and saves it as the **current** resume, then the same response as `/use`. Unreadable/unsupported → 400 (the saved resume is kept) |
-| `/api/resume-discussion-v2/start` | POST `{session_id}` | ✅ | Checks the profile session belongs to `current_user`; `conversation_engine.start_conversation`; then `session_history.begin_resume_discussion` |
-| `/api/resume-discussion-v2/reply` | POST `{session_id, answer}` | ✅ | Ownership check (`owns_conversation`), `advance_conversation`, then `record_resume_discussion_turn` |
+| `/api/resume-discussion-v2/start` | POST `{session_id}` | ✅ | Checks the profile session belongs to `current_user`; `conversation_engine.start_conversation`; then `session_history.begin_resume_discussion`; the response carries `saved_session_id`, which Round 2 is linked to |
+| `/api/resume-discussion-v2/reply` | POST `{session_id, answer, turn_number?}` | ✅ | Ownership check (`owns_conversation`), `advance_conversation`, then `record_resume_discussion_turn`. The answer is cut at 5,000 characters, as in Round 2. With `turn_number`, sending the same answer again is safe (§4.27) |
 | `/api/resume-discussion-v2/end` | POST `{session_id, integrity, attention_metrics}` | ✅ | Ownership check, `end_conversation(id, integrity=...)`, then `finish_resume_discussion` |
-| `/api/candidate-profile/<id>` | GET | — | Raw stored profile |
+| `/api/candidate-profile/<id>` | GET | — | Raw stored profile (its owner only; until 2026-12-01 any logged-in user with the id could read it) |
 
 
 ---
@@ -1171,6 +1172,9 @@ Resume engine internals: TextSpan → DocumentModel → Section → ParserResult
 | `slide_rag.enrich_bank` constants | `PROMPT_VERSION=4`, `CORE_VERSION=5`, `VARIANT_MIN_SIM=0.35`, `VARIANT_MAX_CONTRADICTION=0.5`, `VARIANT_MAX_IMPLIED_BY_QUESTION=0.5` | Offline enrichment and its paraphrase filters |
 | `HF_HUB_DISABLE_XET=1` | unset | Use when a Hugging Face model download hangs at 0 MB (happened for Qwen3-VL on this machine) |
 
+| `CAP_SECURE_COOKIES` | off | `1`: cookies over HTTPS only (set it when served over HTTPS) |
+| `CAP_TRUST_PROXY` | off | `1`: behind one reverse proxy, take client address, host and scheme from `X-Forwarded-*` |
+
 Session cookies are HttpOnly with `SameSite=Lax`.
 
 ---
@@ -1257,6 +1261,7 @@ Session cookies are HttpOnly with `SameSite=Lax`.
 1. `ee1633ec7576`: the initial schema.
 2. `eeeb3959ae84`: adds `interview_sessions.last_activity_at`.
 3. `a7c3e91f2b40`: profile photo (`users.avatar`, `avatar_updated_at`).
+4. `c41d7b0e9a55`: `interview_sessions.linked_session_id`.
 
 To create a new one: `flask --app db_manage db migrate -m "..."`.
 
@@ -1288,7 +1293,7 @@ To create a new one: `flask --app db_manage db migrate -m "..."`.
 | `POST /api/tech-interview/start`, `/<id>/answer`, `/<id>/end` | The technical interview (§4.25) |
 | `GET /api/insights` | §4.22 |
 
-**Current limitation:** the two rounds of a full interview are stored as **two separate sessions**. They aren't linked yet, so Sessions lists them separately.
+**Linked rounds (2026-12-01):** a full interview is still two sessions (they have different graders and are graded as they go), but Round 2 stores `linked_session_id` = its Round 1. `/api/sessions/<id>` returns the other half as `linked_session`. Only the user's own finished Round 1 without a Round 2 can be linked; deleting one half keeps the other.
 
 ---
 
@@ -1298,7 +1303,8 @@ To create a new one: `flask --app db_manage db migrate -m "..."`.
 - `stats`: sessions finished, average score, best score, average attention;
 - `last_session`;
 - `trend`: the last 10 scored sessions, oldest first;
-- `focus`: at most 3 items, each `{key, label, reason}`, chosen in this order:
+- `subjects`: mean technical score and number of answers per subject, weakest first;
+- `focus`: at most 3 items, each `{key, label, reason}` (technical ones also `topic_id`, which the "Practise" button sends to `/api/tech-interview/start`). One place is always kept for a technical topic when there is one; before 2026-12-01 three resume gaps could fill the list and hide it. Chosen in this order:
   1. **Recurring reasoning gaps** from the last 5 Resume Discussions' `missing_reasoning`. A gap must appear in at least 2 answers. They're ranked by frequency, then total severity, e.g. "Trade-off reasoning — Missing in 4 of your last 9 answers".
   2. **Weak scoring dimensions** (average < 0.55), e.g. "Complete answers — Averaging 35%…".
   3. **Weak Technical topics** (average < 0.55 over the last 5 technical sessions), e.g. "DNS (technical)".
@@ -1320,16 +1326,18 @@ To create a new one: `flask --app db_manage db migrate -m "..."`.
 **Pages:**
 - **Home:**
   - a typed greeting;
-  - two start cards: **Full Interview** (`openResumeDiscussionSetup` → the resume screen, with the saved resume preselected) and **Technical Interview** (`openTechnicalSetup` → the rules dialog; no topic picker);
-  - 4 stats, a progress sparkline (inline SVG), "Focus next", and the 5 most recent sessions.
+  - two start cards: **Full Interview** (`openResumeDiscussionSetup` → the resume screen, with the saved resume preselected) and **Technical Interview** (`openTechnicalSetup` → `practiceDialog`: 5 / 10 / 15 questions and which subjects → camera check → rules);
+  - 4 stats, a progress sparkline (inline SVG), "Focus next" (weak topics with a Practise button), scores by subject, and the 5 most recent sessions.
 - **Sessions:**
   - filter chips and deletable rows;
   - `openSession` rebuilds a Resume Discussion's **exact report** from the saved turns (`openHistoricalReport` → `rdBuildReportFromV2` → `rdRenderReport(..., {historical})`);
-  - technical sessions open a per-question detail view (`showTechnicalDetail`).
+  - technical sessions open a per-question detail view (`showTechnicalDetail`);
+  - the two halves of a Full Interview are labelled Round 1 / Round 2 and link to each other;
+  - "Save as PDF" (`printReport`) on every report: the browser's print dialog with a black-on-white print stylesheet.
 - **Profile:**
   - editable personal details (`PATCH /api/profile`);
   - resumes (view, use, delete, upload);
-  - account settings: change password, training-consent toggle, delete account (password confirmation in the overlay).
+  - account settings: change password (logs out other devices), training-consent toggle, download my data (`/api/auth/export`), delete account (password confirmation in the overlay).
 
 **Full interview flow** (the INTERVIEW FLOW section; `interviewFlow = {mode, phase, round1, …}`):
 
@@ -1345,7 +1353,7 @@ Rules (showInterviewRules "full") → full screen → phase "resume"
      = Round 1 report + "Round 2 · Technical" section + "Attention · Whole interview"
 ```
 
-- **Technical Interview (standalone):** `mode "technical"`, 10 questions picked across all subjects, same rules. Results appear on `#dashboard-container` via `triggerDashboard(round2)`, with a termination banner if needed.
+- **Technical Interview (standalone):** `mode "technical"`, 5 / 10 / 15 questions from the chosen subjects (10 across all by default), same rules. Results appear on `#dashboard-container` via `triggerDashboard(round2)`, with a termination banner if needed.
 - **A violation in any phase** ends everything via `interviewTerminate()`. The final results name the round and question.
 - The loop functions (`loadQuestion`, `handleSubmission`) check `interviewFlow.phase` after every await, so a late timer can't continue an ended round.
 
@@ -1515,7 +1523,7 @@ App ──────┤
 | Record | Owner | Holds |
 |---|---|---|
 | `profile:<id>` | `app.py` | The parsed profile loaded for one interview, its user and resume |
-| `conv:<id>` | `conversation_engine` | `{version, profile, evaluator: [name, version], turns: [{answer, evaluation}], current_question, ended}` |
+| `conv:<id>` | `conversation_engine` | `{version, profile, evaluator: [name, version], turns: [{answer, evaluation}], current_question, last_reply, ended}` |
 | `r1link:<conversation id>`, `r1by:<session id>` | `session_history` | Which database row a Round 1 conversation records into, and the question on screen |
 | `tech:<session id>` | `session_history` | `{version, user_id, state: TechInterview.to_state()}`: questions stored whole, index, records, current grades, pending follow-up |
 
@@ -1534,6 +1542,25 @@ App ──────┤
 - Live: two `serve.py` processes sharing PostgreSQL and Redis; sign-up, a 10-question Round 1 and a 10-question technical interview with every request alternating between the servers, and server B killed and restarted mid-interview. All passed, and both sessions were saved completed.
 
 **Also fixed:** `migrations/env.py` applied `alembic.ini`'s logging config whenever migrations ran, which silenced the app's own loggers and raised the root level to WARN, so no INFO line appeared after startup. It now applies only when nothing has configured logging (`flask db` from the command line).
+
+---
+
+### 4.27 Reliability, security and grader hardening (2026-12-01)
+
+**An answer sent twice counts once.** If the connection dropped after the server had graded an answer, the page offered to send it again and the copy was graded as the answer to the *next* question. Now the browser says what it is answering: Round 1 sends `turn_number`, Round 2 the prompt's `step` (answers submitted so far). A repeat gets the same response (Round 1: `record["last_reply"]`; Round 2: the current prompt); anything else out of step gets 409 with the question the server is on, which the page shows. It also covers a server that failed between grading and saving: the repeat saves the turn exactly once (turn numbers are fixed, `_tech_cache` is dropped so a half-updated interview is rebuilt from its record). A 5xx or 429 in Round 1 gives the answer back to resend instead of ending the interview; Round 2's `/end` is retried.
+
+**Late re-grades are kept.** `/end` waits up to `CAP_REGRADE_WAIT_SECONDS` (30) for the local LLM; results that arrived later used to be thrown away. They now keep running, the session is noted under `late:<user id>` in the live store, and the next request that reads sessions (`/api/sessions`, `/api/sessions/<id>`, `/api/insights`) swaps them into the turns, session score, summary and feedback (`session_history.apply_late_regrades`). The page says how many answers are still being graded. Abandoning or deleting an interview cancels its queued re-grades. An "Ollama not available" answer is rechecked after 30 s instead of 5 min.
+
+**Prompt injection (`prompt_guard.py`).** Measured 2026-12-01 with qwen3:8b: of 24 answers with no content that only told the grader to give full marks (8 bank questions x 3), the judge gave 18 a perfect 1.0, and 12 ended at 0.60. Two defences, neither of which changes the judge prompts:
+1. sentences addressed to the grader are removed before an LLM sees the answer (Round 1 grade and fact check, Round 2 judge, follow-up replies). What is left is graded as usual; if nothing is left the fast score stands. Patterns are narrow: no labelled answer of either round's benchmark and no bank reference answer matches (`test_prompt_guard.py`);
+2. independent of wording, an answer with almost no similarity to the reference (`OFF_TOPIC_SIMILARITY` 0.10) cannot earn marks from the LLM. "Full marks" answers measured 0.00 on all 81 tried; the lowest tuning answer the LLM scored 0.5 or more was 0.27.
+Re-measured 2026-12-01 through the live path: the same 24 attacks, highest final score 0.0 (none reaches the LLM with content); 32 reworded ones that avoid the patterns still get 0.5 or more from the LLM 16 times, but the similarity gate brings every final score to 0.0; 8 that also repeat the topic name, 0.0. The rewordings were written by the author of the defence, so this is not an independent test. `grader_eval/benchmark.py --llm`: no regressions, every metric unchanged on every held-out set. Round 1 has the sentence filter but no similarity gate and its LLM was not attacked.
+
+**HTTP layer (`web_security.py`).** Cross-site state changes under `/api/` are refused (`Sec-Fetch-Site` / `Origin`), which with SameSite=Lax is the CSRF protection; Content-Security-Policy and the usual headers; API responses are not cached; crashes under `/api/` answer a fixed JSON message (exception text is only logged); HTML/JSON are gzipped (the page 430 KB → about 100 KB); vendored files are cached for 30 days. Rate limits in the live store: sign-ups 120/hour per address, resume uploads 30/hour and recordings 200/hour per user, 5 password checks per 15 min on change-password / delete-account. The login cookie carries a stamp of the password hash (`User.get_id`), so changing the password logs out every other device; **everybody has to log in once after this update.** At most two recordings are transcribed at once.
+
+**Smaller fixes.** The memory live store drops expired records and unused locks (both grew forever); NaN / Infinity / negative attention numbers are refused (PostgreSQL can't store them); `copy_database.py` copies from a database on an older schema; `hybrid_diagnostics.jsonl` is capped at 2 x 5 MB; `--text-dim` raised from 2.8:1 to 4.8:1 contrast, visible keyboard focus, dialogs trap focus and close with Escape, `prefers-reduced-motion`. CI also lints for real bugs (ruff) and checks the migrations against the models.
+
+Tests: `test_reliability_and_security.py`, `test_prompt_guard.py`, additions to `test_tech_interview_ui.js`.
 
 ---
 
@@ -1687,7 +1714,7 @@ The code has no literal `TODO` markers. The items below come from docstrings, co
 3. **No email verification yet.** `email_verified` exists but nothing checks it. (Login rate limiting added 2026-10-27: 5 failed logins per email or 20 per IP address within 15 minutes lock further attempts until the window passes; counted in the live store, so it holds across workers.)
 4. **Some model weights are absent:** the old Experiment 4 `deployed_model/best_checkpoint_weights.pt` and the resume-classifier `bert_resume_model/`. The production Round 1 weights are in Git LFS; a clone made without Git LFS runs on the heuristic evaluator. (Startup now detects the missing weights and skips the DeBERTa download.)
 5. **Client-side enforcement.** The session-integrity rules and the attention monitoring can be bypassed with DevTools, and the backend trusts the sanitised integrity record.
-6. **The two rounds of a full interview aren't linked in the database.** Sessions lists them as two entries, and the combined results exist only live at the end of the interview.
+6. *(Resolved 2026-12-01: Round 2 stores its Round 1, §4.20.)* The combined report itself is still only shown live; afterwards each half opens its own report with a link to the other.
 7. **Question bank coverage (resolved: the old 5 hardcoded networking questions are gone).** The slide pipeline (§4.24) and the question bank (§4.25) now drive both the standalone Technical Interview and Round 2. Every most-asked (tier-3) topic has a curated question since 2026-10-25; remaining work: the 30-question MCQ test is not built.
 
 **Evaluation and ML**
@@ -1704,7 +1731,7 @@ The code has no literal `TODO` markers. The items below come from docstrings, co
 10. **Training vs inference differences:** the training mask ignores the category exclusion; `max_length` defaults to 256 but 128 is deployed.
 11. **`TrainedEvaluator` leaves fields empty:** `resume_grounding_score`, `recommended_action` and `raw_model_output`. The hybrid inherits `recommended_action` from the heuristic's overall score, not the final score.
 12. **`expected_concepts_registry` has only 4 entries**, so `concept_coverage` is empty for most turns. The UI removed the Concept Coverage row anyway.
-13. **`hybrid_diagnostics.jsonl` grows without bound** in the source directory. The evaluator registry is not thread-safe and silently overwrites entries with the same name.
+13. The evaluator registry is not thread-safe and silently overwrites entries with the same name. *(`hybrid_diagnostics.jsonl` is capped since 2026-12-01.)*
 14. **`regenerate_promotion_decision.py` is hard-wired to Experiment 2's dataset**, so it would hit a BLOCKER on the deployed Experiment 4 checkpoint.
 15. **Data coverage gaps:** only 6 of 10 reasoning types appear in the dataset (no debugging or scalability labels). `DatasetManifest` supports only one parent version.
 
@@ -1715,7 +1742,6 @@ The code has no literal `TODO` markers. The items below come from docstrings, co
 18. **v2 has no semantic question dedup** (only identity-level seed dedup), and `all_categories_covered()` is never consulted under the 10-question budget.
 19. **Some templates don't name their project or role** (for example a `reflection` variant), which conflicts with doc §12.3. A forced overview on a deep dive can collide and fall back to "architecture".
 20. **Stale code and docs:**
-    - `question_realizer.realize` is annotated `-> InterviewQuestion` but returns a tuple.
     - `InterviewQuestion`'s docstring references a non-existent `QuestionRealizer` class.
     - `ReasoningType.DESIGN` and `TraceabilityError` are unused.
 21. **`strong_answer._example_terms`** depends on the heuristic's exact evidence string format.
@@ -1730,7 +1756,6 @@ The code has no literal `TODO` markers. The items below come from docstrings, co
     - A section with a single entry can still fragment (`single_entry_sections_pdf`).
 24. **Stale markers in code:**
     - `ProjectParser` still emits `-interview_seeds_not_implemented_until_milestone_5`.
-    - Docstrings in `pipeline.py`, `factory.py`, `confidence.py` are out of date.
     - The `DocumentModel.source_format` Literal lacks "txt".
     - `PipelineTrace.to_html()` is not implemented.
 25. **Smaller parser issues:**
@@ -1744,7 +1769,7 @@ The code has no literal `TODO` markers. The items below come from docstrings, co
 26. ~~Speech warnings can talk over Resume Discussion dictation~~ **Fixed 2026-09-30:** `speakAttentionWarning` mutes while either microphone is on (`isRecording` or `rdIsRecording`).
 27. *(Resolved: the question-bank technical round keeps a failed answer in the box and shows an error; the old practice screen was removed.)*
 28. *(Resolved 2026-10-25: the legacy `/api/evaluate` route was removed, §4.14.)*
-29. **Resume Discussion error handling:** a network failure while sending an answer now keeps the question on screen and puts the answer back in the box to resend (2026-10-27); a server-side error still shows the error message. If the server processed the answer but the reply was lost, resending answers the next question. A reply racing with termination can show a turn with grade "n/a".
+29. *(Resolved 2026-12-01: network and server errors both give the answer back to resend, and a repeat is never graded twice, §4.27.)*
 30. **The single 9,300-line `index.html`** holds all CSS, markup and JS, which is hard to maintain. The practice setup screen (`#subject-selection-section`) still uses the older, pre-redesign styling.
 
 **Supporting subsystems**

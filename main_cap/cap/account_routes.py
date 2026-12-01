@@ -16,6 +16,7 @@ writes the logged-in user's own rows — another user's resume id returns
     POST   /api/auth/logout
     GET    /api/auth/me                    user + profile + current resume
     DELETE /api/auth/account               {password}  — deletes everything, including files
+    GET    /api/auth/export                everything stored about the user, as a JSON download
     PATCH  /api/profile                    any subset of the profile fields
     GET    /api/resumes                    list
     POST   /api/resumes                    multipart `resume` — becomes the current one
@@ -33,6 +34,7 @@ upload size limit) into a Flask app.
 
 from __future__ import annotations
 
+import hmac
 import io
 import logging
 from datetime import timedelta
@@ -49,6 +51,7 @@ from account_schemas import ProfileFields, SignupRequest, password_problem, vali
 from database import configure_database, db
 from models import CONSENT_VERSION, Resume, StudentProfile, User, utcnow
 from resume_store import ResumeUploadError
+from web_security import limited, too_many
 
 logger = logging.getLogger(__name__)
 
@@ -65,6 +68,13 @@ _DUMMY_PASSWORD_HASH = generate_password_hash("not-a-real-password")
 MAX_FAILED_LOGINS_PER_EMAIL = 5
 MAX_FAILED_LOGINS_PER_IP = 20
 LOGIN_LOCKOUT_SECONDS = 15 * 60
+# Signing up parses a resume (seconds of CPU). A whole class may sign up from one campus
+# address in the same hour, so the limit only stops scripts.
+MAX_SIGNUPS_PER_IP_PER_HOUR = 120
+MAX_UPLOADS_PER_USER_PER_HOUR = 30
+# Password checks on an already logged-in session (change password, delete account), so a
+# borrowed session can't be used to guess the password.
+MAX_PASSWORD_CHECKS = 5
 
 
 def _login_keys(email: str) -> list[tuple[str, int]]:
@@ -103,6 +113,15 @@ def _account_payload(user: User) -> dict:
     }
 
 
+def _password_checks_exhausted() -> bool:
+    return limited("password-check", MAX_PASSWORD_CHECKS, LOGIN_LOCKOUT_SECONDS, who=str(current_user.id))
+
+
+def _password_confirmed() -> None:
+    from live_store import get_store
+    get_store().delete(f"rate:password-check:{current_user.id}")
+
+
 def own_resume(resume_id: int) -> Resume | None:
     """The logged-in user's resume with this id, or None (also for other users' ids)."""
     return db.session.scalar(
@@ -139,6 +158,10 @@ def add_resume_for_user(user: User, file) -> Resume:
     return resume
 
 
+def uploads_exhausted() -> bool:
+    return limited("resume-upload", MAX_UPLOADS_PER_USER_PER_HOUR, 3600, who=str(current_user.id))
+
+
 def _resume_row(user_id: int, stored: resume_store.StoredResume, parsed_profile: dict) -> Resume:
     return Resume(
         user_id=user_id,
@@ -158,6 +181,8 @@ def _resume_row(user_id: int, stored: resume_store.StoredResume, parsed_profile:
 def signup():
     if current_user.is_authenticated:
         return _error("You are already logged in.", 400)
+    if limited("signup", MAX_SIGNUPS_PER_IP_PER_HOUR, 3600):
+        return too_many("Too many new accounts from this network. Please try again later.")
     try:
         form = SignupRequest.model_validate(request.form.to_dict())
     except ValidationError as e:
@@ -252,15 +277,21 @@ def me():
 @login_required
 def change_password():
     data = request.get_json(silent=True) or {}
+    if _password_checks_exhausted():
+        return too_many("Too many attempts. Please wait 15 minutes and try again.")
     if not current_user.check_password(str(data.get("current_password", ""))):
         return _error("Current password is incorrect.", 401,
                       errors=[{"field": "current_password", "message": "Current password is incorrect."}])
+    _password_confirmed()
     new_password = str(data.get("new_password", ""))
     problem = password_problem(new_password)
     if problem:
         return _error(problem, 400, errors=[{"field": "new_password", "message": problem}])
-    current_user.set_password(new_password)
+    user = db.session.get(User, current_user.id)
+    user.set_password(new_password)
     db.session.commit()
+    # Every other login of this account is now invalid (models.User.get_id); keep this one.
+    login_user(user, remember=bool(request.cookies.get("remember_token")))
     return jsonify({"status": "password_changed"}), 200
 
 
@@ -284,8 +315,11 @@ def update_consent():
 @login_required
 def delete_account():
     data = request.get_json(silent=True) or {}
+    if _password_checks_exhausted():
+        return too_many("Too many attempts. Please wait 15 minutes and try again.")
     if not current_user.check_password(str(data.get("password", ""))):
         return _error("Password is incorrect.", 401)
+    _password_confirmed()
 
     user = db.session.get(User, current_user.id)
     user_id = user.id
@@ -295,6 +329,24 @@ def delete_account():
     resume_store.delete_user_files(user_id)
     logger.info("Account deleted: user %s", user_id)
     return jsonify({"status": "deleted"}), 200
+
+
+@accounts_bp.get("/api/auth/export")
+@login_required
+def export_account():
+    """Everything stored about the user in one JSON file: account, profile, every resume's
+    parsed profile, and every session with its answers and grades. Resume files themselves
+    download from /api/resumes/<id>/file; the password hash is never included."""
+    user = db.session.get(User, current_user.id)
+    data = {
+        "exported_at": utcnow().isoformat(),
+        **{k: v for k, v in _account_payload(user).items() if k != "current_resume"},
+        "resumes": [{**r.to_dict(), "parsed_profile": r.parsed_profile} for r in user.resumes],
+        "sessions": [s.to_dict(include_turns=True) for s in user.sessions],
+    }
+    response = jsonify(data)
+    response.headers["Content-Disposition"] = "attachment; filename=interview-data.json"
+    return response, 200
 
 
 # ── Profile photo ───────────────────────────────────────────────────────────
@@ -367,6 +419,8 @@ def list_resumes():
 @accounts_bp.post("/api/resumes")
 @login_required
 def upload_resume():
+    if uploads_exhausted():
+        return too_many("Too many resume uploads. Please try again later.")
     try:
         resume = add_resume_for_user(current_user, request.files.get("resume"))
     except ResumeUploadError as e:
@@ -440,7 +494,11 @@ def delete_resume(resume_id: int):
 
 @login_manager.user_loader
 def _load_user(user_id: str) -> User | None:
-    return db.session.get(User, int(user_id))
+    """`user_id` is models.User.get_id: "<id>.<stamp>". A cookie from before the last
+    password change (or from before stamps existed) no longer logs in."""
+    number, _, stamp = str(user_id).partition(".")
+    user = db.session.get(User, int(number)) if number.isdigit() else None
+    return user if user is not None and hmac.compare_digest(user.login_stamp(), stamp) else None
 
 
 @login_manager.unauthorized_handler

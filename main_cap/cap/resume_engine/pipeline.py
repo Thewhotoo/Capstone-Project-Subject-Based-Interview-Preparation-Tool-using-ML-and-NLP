@@ -1,5 +1,5 @@
 """
-ResumePipeline — Milestone 0 foundation (see
+ResumePipeline — the orchestrator (see
 docs/architecture/ResumeIntelligenceEngine.md Section 2.1 for the
 eight-stage pipeline this class orchestrates).
 
@@ -12,9 +12,8 @@ these interfaces live in the sibling stage modules and are wired together
 only in factory.py (the composition root) — this module must never import
 any of them directly.
 
-No stage has real logic yet (Milestone 0). Calling `.run()` will raise
-NotImplementedError at whichever stage's concrete implementation hasn't
-landed yet — expected until Milestones 1-6 land.
+All eight stages are implemented (Milestones 1-6); the live app runs this
+pipeline on every resume upload.
 """
 
 from __future__ import annotations

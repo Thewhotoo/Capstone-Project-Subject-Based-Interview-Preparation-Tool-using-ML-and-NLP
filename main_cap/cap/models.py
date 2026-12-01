@@ -23,6 +23,7 @@ as interviews happen.
 
 from __future__ import annotations
 
+import hashlib
 from datetime import date, datetime, timezone
 from typing import Any, Optional
 
@@ -106,6 +107,14 @@ class User(UserMixin, db.Model):
 
     def check_password(self, password: str) -> bool:
         return check_password_hash(self.password_hash, password)
+
+    def login_stamp(self) -> str:
+        """Changes whenever the password does. Part of the login cookie (`get_id`), so
+        changing the password logs out every other device."""
+        return hashlib.sha256(self.password_hash.encode()).hexdigest()[:16]
+
+    def get_id(self) -> str:
+        return f"{self.id}.{self.login_stamp()}"
 
     def current_resume(self) -> Optional["Resume"]:
         return next((r for r in self.resumes if r.is_current), None)
@@ -219,6 +228,10 @@ class InterviewSession(db.Model):
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     resume_id: Mapped[Optional[int]] = mapped_column(ForeignKey("resumes.id", ondelete="SET NULL"))
+    # A Full Interview's Round 2 points at its Round 1 (they are two sessions); NULL otherwise.
+    linked_session_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("interview_sessions.id", ondelete="SET NULL", name="fk_interview_sessions_linked_session_id"),
+        index=True)
 
     session_type: Mapped[str] = mapped_column(String(30))  # resume_discussion | technical
     status: Mapped[str] = mapped_column(String(20), default=SESSION_IN_PROGRESS)
@@ -249,6 +262,7 @@ class InterviewSession(db.Model):
         data = {
             "id": self.id,
             "session_type": self.session_type,
+            "linked_session_id": self.linked_session_id,
             "status": self.status,
             "started_at": iso_utc(self.started_at),
             "ended_at": iso_utc(self.ended_at),

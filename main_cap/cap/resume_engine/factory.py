@@ -80,7 +80,7 @@ def default_parser_registry() -> ParserRegistry:
 
 
 def default_pipeline() -> ResumePipeline:
-    """Wires the current (Milestone 0: all-stub) concrete implementations
+    """Wires the current concrete implementations
     into a ResumePipeline. This is the only place production code should
     construct a ResumePipeline from — everywhere else depends on the
     interfaces only (resume_engine.interfaces)."""

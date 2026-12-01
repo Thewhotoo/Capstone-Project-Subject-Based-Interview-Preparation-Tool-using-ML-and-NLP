@@ -11,7 +11,13 @@ coming up short:
      occur, then by total severity;
   2. if fewer than FOCUS_LIMIT gaps recur, scoring dimensions whose average
      is weak (e.g. completeness);
-  3. Technical Interview topics averaging below WEAK_SCORE.
+  3. Technical Interview topics averaging below WEAK_SCORE, each with the topic id
+     the practice round needs to ask about it again.
+When there is something to say about both rounds, one place is always kept for the
+technical one: three recurring resume gaps used to fill the whole list, so a user weak
+in, say, deadlocks was never told.
+
+"Subjects" is the mean technical score per subject over every finished session.
 """
 
 from __future__ import annotations
@@ -20,12 +26,15 @@ from collections import defaultdict
 from typing import Any, Optional
 
 from sqlalchemy import select
+from sqlalchemy.orm import selectinload
 
 from database import db
 from models import (
     SESSION_COMPLETED, SESSION_TERMINATED, SESSION_TYPE_RESUME_DISCUSSION, SESSION_TYPE_TECHNICAL,
     InterviewSession, iso_utc,
 )
+
+from tech_interview.bank import SUBJECT_LABELS
 
 TREND_LENGTH = 10
 FOCUS_WINDOW_SESSIONS = 5     # recent sessions of each type that "Focus next" looks at
@@ -68,6 +77,7 @@ def _finished_sessions(user_id: int) -> list[InterviewSession]:
     return list(db.session.scalars(
         select(InterviewSession)
         .where(InterviewSession.user_id == user_id, InterviewSession.status.in_(_FINISHED))
+        .options(selectinload(InterviewSession.turns))   # one query for all turns, not one per session
         .order_by(InterviewSession.started_at.desc(), InterviewSession.id.desc())
     ))
 
@@ -125,10 +135,14 @@ def _focus_from_resume_discussions(sessions: list[InterviewSession]) -> list[dic
 
 def _focus_from_technical(sessions: list[InterviewSession]) -> list[dict]:
     by_topic: dict[str, list[float]] = defaultdict(list)
+    topic_ids: dict[str, str] = {}
     for session in sessions:
         for turn in session.turns:
             if turn.category and turn.overall_score is not None:
                 by_topic[turn.category].append(turn.overall_score)
+                topic_id = (turn.evaluation or {}).get("topic_id")
+                if topic_id:
+                    topic_ids[turn.category] = topic_id
     weak = sorted(
         ((topic, sum(v) / len(v), len(v)) for topic, v in by_topic.items() if sum(v) / len(v) < WEAK_SCORE),
         key=lambda item: item[1],
@@ -137,7 +151,24 @@ def _focus_from_technical(sessions: list[InterviewSession]) -> list[dict]:
         "key": f"topic:{topic}",
         "label": f"{topic} (technical)",
         "reason": f"Averaging {round(average * 100)}% across {_plural(count, 'question')}",
+        "topic_id": topic_ids.get(topic),     # None for sessions saved before the question bank
     } for topic, average, count in weak]
+
+
+def _merge_focus(resume: list[dict], technical: list[dict]) -> list[dict]:
+    kept = 1 if technical else 0
+    merged = resume[:FOCUS_LIMIT - kept]
+    return merged + technical[:FOCUS_LIMIT - len(merged)]
+
+
+def _subjects(sessions: list[InterviewSession]) -> list[dict]:
+    scores: dict[str, list[float]] = defaultdict(list)
+    for session in sessions:
+        for turn in session.turns:
+            if turn.family in SUBJECT_LABELS and turn.overall_score is not None:
+                scores[turn.family].append(turn.overall_score)
+    return sorted(({"id": s, "label": SUBJECT_LABELS[s], "average": round(sum(v) / len(v), 4), "answers": len(v)}
+                   for s, v in scores.items()), key=lambda item: item["average"])
 
 
 def build_insights(user_id: int) -> dict[str, Any]:
@@ -151,8 +182,8 @@ def build_insights(user_id: int) -> dict[str, Any]:
     last: Optional[InterviewSession] = finished[0] if finished else None
     resume_sessions = [s for s in finished if s.session_type == SESSION_TYPE_RESUME_DISCUSSION]
     technical_sessions = [s for s in finished if s.session_type == SESSION_TYPE_TECHNICAL]
-    focus = (_focus_from_resume_discussions(resume_sessions[:FOCUS_WINDOW_SESSIONS])
-             + _focus_from_technical(technical_sessions[:FOCUS_WINDOW_SESSIONS]))[:FOCUS_LIMIT]
+    focus = _merge_focus(_focus_from_resume_discussions(resume_sessions[:FOCUS_WINDOW_SESSIONS]),
+                         _focus_from_technical(technical_sessions[:FOCUS_WINDOW_SESSIONS]))
 
     return {
         "stats": {
@@ -177,4 +208,5 @@ def build_insights(user_id: int) -> dict[str, Any]:
             "started_at": iso_utc(s.started_at),
         } for s in reversed(scored[:TREND_LENGTH])],
         "focus": focus,
+        "subjects": _subjects(technical_sessions),     # weakest first
     }

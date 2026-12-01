@@ -114,6 +114,37 @@ const q = (n, kind = "question", text = `Question ${n}?`) => ({
     assert.strictEqual(flaky.inputField.disabled, false);
     assert.strictEqual(flaky.toasts.length, 1);
 
+    // practice choices and the Round 1 link are sent to /start
+    const practice = makeSandbox([{ session: { id: 4 }, prompt: q(1) }]);
+    practice.interviewFlow.practice = { length: 5, subjects: ["os"], topics: ["os.paging"] };
+    await practice.beginTechInterview();
+    assert.deepStrictEqual(practice.calls[0].body,
+        { mode: "standalone", length: 5, subjects: ["os"], topics: ["os.paging"] });
+    const linked = makeSandbox([{ session: { id: 5 }, prompt: q(1) }]);
+    linked.interviewFlow = { mode: "full", phase: "technical", round1SessionId: 41 };
+    await linked.beginTechInterview();
+    assert.deepStrictEqual(linked.calls[0].body, { mode: "round2", round1_session_id: 41 });
+
+    // each answer names the prompt it is for; out of step, the server's prompt is shown
+    const stale = Object.assign(new Error("earlier question"), { status: 409, data: { prompt: { ...q(2), step: 3 } } });
+    const steps = makeSandbox([{ session: { id: 6 }, prompt: { ...q(1), step: 0 } }, stale]);
+    await steps.beginTechInterview();
+    steps.inputField.value = "an answer";
+    await steps.handleSubmission();
+    assert.deepStrictEqual(steps.calls[1].body, { answer: "an answer", step: 0 });
+    assert.strictEqual(steps.techPrompt.step, 3);
+    assert.strictEqual(steps.toasts.length, 0);
+
+    // a lost /end is tried again; a refused one is not
+    const lost = makeSandbox([new Error("offline"), Object.assign(new Error("bad gateway"), { status: 502 }), { summary: {} }]);
+    lost.techSessionId = 8;
+    assert.deepStrictEqual(await lost.endTechInterview({}, {}), { summary: {} });
+    assert.strictEqual(lost.calls.length, 3);
+    const refused = makeSandbox([Object.assign(new Error("gone"), { status: 404 }), { summary: {} }]);
+    refused.techSessionId = 9;
+    assert.strictEqual(await refused.endTechInterview({}, {}), null);
+    assert.strictEqual(refused.calls.length, 1);
+
     // the report card shows points and follow-ups, escaped
     const card = sb.techQuestionCardHtml({
         number: 1, subject_label: "OS", topic: "Paging", difficulty: "easy", score: 0.5,

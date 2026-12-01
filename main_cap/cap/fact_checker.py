@@ -1,6 +1,7 @@
 """
 Fact checker — flags technically FALSE general claims in an interview answer,
-using a small local LLM served by Ollama (default qwen2.5:3b, 4-bit, ~2 GB on GPU).
+using a local LLM served by Ollama (the first installed of PREFERRED_MODELS: qwen3:8b,
+qwen3:4b, qwen2.5:3b).
 
 WHY: the evidence evaluator can measure relevance, specificity and ownership,
 but not whether a confident technical statement is true ("more Kafka
@@ -17,8 +18,9 @@ SCOPE (deliberately narrow):
     times out, the result is status="unavailable" and grading proceeds exactly
     as without it ("correctness not verified").
 
-Config (env): CAP_FACT_CHECK_MODEL (default qwen2.5:3b), CAP_OLLAMA_URL
-(default http://localhost:11434), CAP_FACT_CHECK_TIMEOUT seconds (default 20).
+Config (env): CAP_FACT_CHECK_MODEL (default: first installed of PREFERRED_MODELS),
+CAP_OLLAMA_URL (default http://localhost:11434), CAP_FACT_CHECK_TIMEOUT seconds
+(default 30).
 """
 
 from __future__ import annotations
@@ -30,6 +32,8 @@ import re
 import urllib.error
 import urllib.request
 from dataclasses import dataclass, field
+
+from prompt_guard import strip_grader_instructions
 
 logger = logging.getLogger(__name__)
 
@@ -239,7 +243,11 @@ class OllamaFactChecker:
                 and self.contradiction_fn(correction, claim) >= CONFIRM_CONTRADICTION)
 
     def grade(self, question: str, answer: str, context: str = "") -> float | None:
-        """Direct 0..1 rubric grade, or None when the model is unavailable."""
+        """Direct 0..1 rubric grade, or None when the model is unavailable or the answer is
+        only an instruction to the grader (prompt_guard): the evidence score then stands."""
+        answer, _ = strip_grader_instructions(answer)
+        if not answer:
+            return None
         user = f"RESUME PROJECT: {context}\nQUESTION: {question}\nANSWER: {answer}"
         try:
             score = float(self._chat(_GRADE_PROMPT, user, 20, schema=SCORE_SCHEMA).get("score"))
@@ -263,6 +271,7 @@ class OllamaFactChecker:
         return verdict == "incorrect"
 
     def check(self, question: str, answer: str, context: str = "") -> FactCheckResult:
+        answer, _ = strip_grader_instructions(answer)
         if not answer or len(answer.split()) < 6:      # nothing to fact-check in a one-liner
             return FactCheckResult(status="checked", model=self.model)
         user = f"QUESTION: {question}\n"

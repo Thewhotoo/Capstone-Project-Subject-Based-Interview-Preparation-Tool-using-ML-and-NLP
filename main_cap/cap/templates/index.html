@@ -5,6 +5,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>AI Interview System</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='4' fill='%23111'/%3E%3Ccircle cx='8' cy='8' r='3.5' fill='%23c8ff5e'/%3E%3C/svg%3E">
     <!-- Fonts served locally (static/vendor/fonts) so the UI works with no internet connection -->
     <link href="/static/vendor/fonts/fonts.css" rel="stylesheet">
     <style>
@@ -27,7 +28,7 @@
             --border-hover: rgba(255, 255, 255, 0.16);
             --ease: cubic-bezier(0.16, 1, 0.3, 1);
             --ease-slow: cubic-bezier(0.22, 1, 0.36, 1);
-            --text-dim: #55564d;
+            --text-dim: #7a7b71;   /* 4.8:1 on black (WCAG AA); was #55564d, 2.8:1 */
             --lime: #c8ff5e;
             --lime-dim: rgba(200, 255, 94, 0.14);
             --lime-border: rgba(200, 255, 94, 0.4);
@@ -1215,6 +1216,12 @@
             width: 22px; height: 22px; border-radius: 50%; flex-shrink: 0; display: grid; place-items: center;
             border: 1px solid var(--border-hover); font-family: 'Roboto Mono', monospace; font-size: 0.68rem; color: var(--text-muted);
         }
+        .focus-practise { margin-left: auto; flex-shrink: 0; white-space: nowrap; }
+        #home-subjects-tile { margin-top: 14px; }
+        #home-subjects .skill-bar-container:last-child { margin-bottom: 0; }
+        .muted-inline { color: var(--text-dim); font-size: 0.78rem; }
+        .practice-chips { display: flex; gap: 8px; flex-wrap: wrap; margin: 8px 0 18px; }
+        .export-link { display: inline-block; margin-top: 12px; padding: 11px 16px; font-size: 0.85rem; text-decoration: none; }
         .focus-label { font-size: 0.9rem; font-weight: 600; color: var(--text-main); }
         .focus-reason { font-size: 0.76rem; color: var(--text-dim); margin-top: 2px; }
 
@@ -2554,6 +2561,51 @@
         @media (max-width: 640px) {
             .rd-timeline-detail-grid { grid-template-columns: 1fr 1fr; }
         }
+
+        /* ---------- keyboard users: a visible focus ring everywhere ---------- */
+        button:focus-visible, a:focus-visible, summary:focus-visible, [tabindex]:focus-visible {
+            outline: 2px solid var(--lime); outline-offset: 2px;
+        }
+
+        /* ---------- people who asked their system for less motion ---------- */
+        @media (prefers-reduced-motion: reduce) {
+            *, *::before, *::after {
+                animation-duration: 0.01ms !important; animation-iteration-count: 1 !important;
+                transition-duration: 0.01ms !important; scroll-behavior: auto !important;
+            }
+        }
+
+        .danger-zone-title.plain { color: var(--text-main); }
+
+        /* ---------- "Save as PDF" (printReport): the report alone, black on white ---------- */
+        @page { margin: 14mm; }
+        @media print {
+            body { display: block !important; }
+            body > *:not(#rd-report-container):not(#dashboard-container):not(#sessions-page) { display: none !important; }
+            .history-list { display: block; }
+            /* only the report on screen (shown with an inline display: flex) */
+            #rd-report-container[style*="flex"], #dashboard-container[style*="flex"] { display: block !important; }
+            #rd-report-container:not([style*="flex"]), #dashboard-container:not([style*="flex"]) { display: none !important; }
+            #rd-report-container, #dashboard-container { animation: none !important; transform: none !important; opacity: 1 !important; }
+            #rd-report-body, .rd-score-line { opacity: 1 !important; }
+            .rd-timeline-wrap { max-height: none !important; overflow: visible !important; opacity: 1 !important; margin-top: 20px !important; }
+            .rd-record-toggle { display: none !important; }
+            .tq-card, .rd-timeline-card, .tech-turn { margin-bottom: 14px !important; }
+            html, body { height: auto !important; overflow: visible !important; background: #fff !important; }
+            body * { color: #111 !important; background: none !important; border-color: #ccc !important;
+                     box-shadow: none !important; text-shadow: none !important; animation: none !important;
+                     backdrop-filter: none !important; }
+            #app-nav, #profile-menu, #toast-container, #proctor-overlay, .system-log, .no-print,
+            .retry-btn, .rd-report-actions, .rd-transition-card, .detail-back, canvas, video { display: none !important; }
+            #rd-report-container, #dashboard-container, .app-page {
+                position: static !important; height: auto !important; max-height: none !important;
+                max-width: none !important; overflow: visible !important; padding: 0 !important; margin: 0 !important;
+            }
+            .tq-card, .rd-timeline-card, .tech-turn { break-inside: avoid; }
+            .rd-timeline-detail { display: block !important; }
+            .skill-bar-fill { background: #555 !important; }
+            .skill-bar-bg { background: #ddd !important; }
+        }
     </style>
 </head>
 
@@ -2870,7 +2922,7 @@
           <button type="button" class="start-card" onclick="openTechnicalSetup()">
             <div class="tile-label">Technical Interview</div>
             <div class="start-card-title">Core CS concepts, interview style</div>
-            <div class="start-card-sub">Just the technical round: ten spoken-style questions across all five subjects, with a follow-up when an answer misses something. Also full screen, same rules.</div>
+            <div class="start-card-sub">Just the technical round: choose the subjects and 5, 10 or 15 spoken-style questions, with a follow-up when an answer misses something. Also full screen, same rules.</div>
             <div class="start-card-foot">
               <span class="start-card-meta">Networks &middot; OS &middot; DBMS &middot; DSA &middot; OOAD</span>
               <span class="start-card-cta">Start <span class="btn-arrow">→</span></span>
@@ -2889,6 +2941,7 @@
           <div class="stage-tile"><div class="tile-label">Progress</div><div id="home-trend"></div></div>
           <div class="stage-tile"><div class="tile-label">Focus next</div><div id="home-focus"></div></div>
         </div>
+        <div class="stage-tile" id="home-subjects-tile" style="display: none;"><div class="tile-label">By subject</div><div id="home-subjects"></div></div>
 
         <div class="section-head">
           <div class="tile-label">Recent sessions</div>
@@ -3110,6 +3163,11 @@
                 <input type="checkbox" id="settings-consent-training">
                 <span>Allow my anonymised answers to be used to improve the evaluation model.</span>
               </label>
+
+              <div class="settings-divider"></div>
+              <div class="danger-zone-title plain">Your data</div>
+              <div class="muted-note">A copy of everything stored about you: profile, parsed resumes, and every session with its answers and scores.</div>
+              <a class="auth-btn-secondary export-link" href="/api/auth/export" download="interview-data.json">Download my data</a>
 
               <div class="settings-divider"></div>
               <div class="danger-zone-title">Delete account</div>
@@ -4252,6 +4310,9 @@
             const overlay = document.getElementById("proctor-overlay");
             overlay.classList.toggle("danger", !!danger);
             overlay.classList.add("show");
+            // Keyboard and screen-reader users start inside the dialog.
+            const target = buttonLabel && !danger ? btn : secondaryLabel ? secondary : btn;
+            if (target.focus) target.focus();
         }
 
         function proctorHideOverlay() {
@@ -4268,7 +4329,7 @@
                        <li><strong>Round 1 · Resume Discussion</strong> — questions about your own projects and experience.</li>
                        <li><strong>Round 2 · Technical</strong> — eight core CS questions across five subjects, straight after a short summary of Round 1. Answers that miss something get a short follow-up.</li>
                    </ul>`,
-            technical: `<p>The Technical Interview runs as a locked, full-screen session: ten questions across Networks, OS, DBMS, DSA and OOAD. If an answer is unclear or misses a key point, you'll get a short follow-up. Scores are shown at the end.</p>`,
+            technical: `<p>The Technical Interview runs as a locked, full-screen session: core CS questions from the subjects you chose. If an answer is unclear or misses a key point, you'll get a short follow-up. Scores are shown at the end.</p>`,
         };
 
         // Entry points: the briefing's "Enter Resume Discussion" button
@@ -4860,6 +4921,7 @@
                 // an estimate, and not a fixed ceiling; question_num comes
                 // from the question's own turn_number.
                 rdSessionId = data.conversation_id;
+                interviewFlow.round1SessionId = data.saved_session_id || null;
                 // Arm the session rules now, not after the first question has
                 // typed out: Alt+Tab during that typing used to go unnoticed.
                 // proctorArm itself still waits for the camera permission
@@ -4917,11 +4979,20 @@
                 const res = await fetch("/api/resume-discussion-v2/reply", {
                     method: "POST",
                     headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({ session_id: rdSessionId, answer: answer })
+                    // turn_number lets the server recognise an answer sent twice
+                    // (the connection dropped after it was graded).
+                    body: JSON.stringify({ session_id: rdSessionId, answer: answer, turn_number: rdQuestionNum })
                 });
+                // A server error (5xx) or a throttled request is temporary: the
+                // catch below gives the answer back to send again.
+                if (res.status >= 500 || res.status === 429) throw new Error(`Server error ${res.status}`);
                 const data = await res.json();
 
-                if (data.error) {
+                if (data.error && data.current_question) {
+                    // Out of step with the server: show the question it is on.
+                    data.next_question = data.current_question;
+                    data.turn_number = data.current_question.turn_number;
+                } else if (data.error) {
                     rdShowStageError(data.error);
                     return;
                 }
@@ -4969,7 +5040,7 @@
                     if (rdHistoryList.lastElementChild) rdHistoryList.lastElementChild.remove();
                     rdHistoryCount.textContent = String(rdHistoryList.children.length);
                 }
-                showToast("Your answer wasn't sent (connection problem). Check your connection and send it again.", "error", 6000);
+                showToast("Your answer wasn't saved. Check your connection and send it again.", "error", 6000);
                 setSystemLog("Answer not sent. Send it again.");
                 rdEnableInput();
                 rdInput.value = answer;
@@ -5012,6 +5083,7 @@
                     })
                 });
                 const data = await res.json();
+                noticePendingRegrades((data.pending_regrades || []).length);
                 const reportData = rdBuildReportFromV2(data, rdTurnHistory);
                 const round1 = { reportData, attention: round1Attention };
                 interviewFlow.round1 = round1;
@@ -5062,7 +5134,8 @@
         // hooks below are what the SESSION INTEGRITY block calls.
         // ═══════════════════════════════════════════════════════════
         function freshInterviewFlow() {
-            return { mode: null, phase: null, round1: null, round1Ready: null, resumeInput: false };
+            return { mode: null, phase: null, round1: null, round1Ready: null, resumeInput: false,
+                     round1SessionId: null, practice: null };
         }
         let interviewFlow = freshInterviewFlow();
         const roundTransition = document.getElementById("round-transition");
@@ -5070,6 +5143,7 @@
         function startInterviewMode(mode) {
             interviewFlow = freshInterviewFlow();
             interviewFlow.mode = mode;
+            interviewFlow.practice = mode === "full" ? null : practiceChoice;
             if (mode === "full") {
                 interviewFlow.phase = "resume";
                 document.getElementById("rd-header-title").textContent = "Round 1 · Resume Discussion";
@@ -5123,6 +5197,15 @@
             if (interviewFlow.phase === "technical") finishTechnicalRound();
             else if (interviewFlow.phase === "between") terminateBetweenRounds();
             else rdTriggerReport();
+        }
+
+        // Answers the local LLM hadn't finished grading when the report was built keep
+        // their quick score; the final one is swapped into the saved session later
+        // (session_history.apply_late_regrades).
+        function noticePendingRegrades(count) {
+            if (!count) return;
+            showToast(`${count} answer${count === 1 ? " is" : "s are"} still being graded in detail. `
+                + "The final score will appear under Sessions shortly.", "info", 8000);
         }
 
         // ─── between rounds ───
@@ -5207,6 +5290,7 @@
             const integrity = proctorIntegrityPayload();
             stopGazeMonitoring();
             const report = await endTechInterview(attention, integrity);
+            noticePendingRegrades(report ? report.pending_regrades : 0);
             const round2 = technicalRoundSummary(report, attention, integrity);
 
             if (terminated) await sleep(900);   // let the "Session terminated" notice register
@@ -5873,9 +5957,10 @@
             const scoreLineHtml = combined
                 ? `<span><span class="rd-score-value">${avg.toFixed(0)}%</span> Round 1 &middot; ${combined.round2 && combined.round2.questions.length ? `<span class="rd-score-value">${esc(pct(combined.round2.averageScore))}</span> Round 2` : "Round 2 not completed"}${combined.attention ? ` &middot; attention ${esc(combined.attention.attentionScore)}` : ""}</span>`
                 : `<span><span class="rd-score-value">${avg.toFixed(0)}%</span> overall &middot; ${esc(data.total_questions || 0)} ${terminated ? "answered before termination" : "questions"}</span>`;
+            const pdfButton = `<button class="rd-report-btn" onclick="printReport()">Save as PDF</button>`;
             const actionsHtml = historical
-                ? `<button class="rd-report-btn" onclick="showAppScreen('sessions')">&larr; Back to sessions</button>`
-                : combined ? `<button class="rd-report-btn primary" onclick="resetInterview()">Back to Home</button>`
+                ? `<button class="rd-report-btn" onclick="showAppScreen('sessions')">&larr; Back to sessions</button>${pdfButton}${linkedSessionHtml(historical)}`
+                : combined ? `<button class="rd-report-btn primary" onclick="resetInterview()">Back to Home</button>${pdfButton}`
                 : `<button class="rd-report-btn" onclick="resetInterview()">Back to Home</button>
                    ${terminated ? "" : `<button class="rd-report-btn primary" onclick="proceedToAdaptiveInterview()">Proceed to Technical Interview &rarr;</button>`}`;
             const laterSectionsHtml = combined ? rdRound2Html(combined.round2) + rdAttentionHtml(combined.attention) : "";
@@ -5914,7 +5999,7 @@
                 const answerPreview = esc(answerText.substring(0, 240)) + (answerText.length > 240 ? "\u2026" : "");
 
                 timelineHtml += `
-                    <div class="rd-timeline-card" onclick="this.querySelector('.rd-timeline-detail').style.display = this.querySelector('.rd-timeline-detail').style.display === 'block' ? 'none' : 'block'">
+                    <div class="rd-timeline-card" role="button" tabindex="0" onkeydown="if (event.key === 'Enter' && event.target === this) this.click()" onclick="this.querySelector('.rd-timeline-detail').style.display = this.querySelector('.rd-timeline-detail').style.display === 'block' ? 'none' : 'block'">
                         <div class="rd-timeline-head">
                             <span>${item.is_followup ? "Follow-up" : "Q" + (item.question_num || i + 1)} &middot; ${esc(rdCategoryLabel(item.category))}</span>
                             <span class="rd-timeline-grade">${(item.score * 100).toFixed(0)}% &middot; ${esc(item.grade)}</span>
@@ -6034,6 +6119,7 @@
         // "Proceed to Technical Interview" under a standalone Resume Discussion report.
         function proceedToAdaptiveInterview() {
             resetInterview();
+            practiceChoice = null;
             showCameraSetup(() => showInterviewRules("technical"));
         }
 
@@ -8275,10 +8361,69 @@
             showResumeStart();
         }
 
-        // Home "Technical Interview" card → the rules → the interview
-        // (questions are picked across all subjects; nothing to choose).
-        function openTechnicalSetup() {
+        // Home "Technical Interview" card (or "Practise" beside a weak topic) →
+        // what to practise → camera check → the rules → the interview.
+        // `practiceChoice` is sent to /api/tech-interview/start: {length, subjects, topics}.
+        let practiceChoice = null;
+
+        async function openTechnicalSetup(topics = []) {
+            let options;
+            try {
+                options = await fetchJson("/api/tech-interview/options");
+            } catch (err) {
+                showToast(err.message, "error");
+                return;
+            }
+            const choice = await practiceDialog(options, topics);
+            if (!choice) return;
+            practiceChoice = choice;
             showCameraSetup(() => showInterviewRules("technical"));
+        }
+
+        function practiceDialog(options, topics) {
+            const chips = (name, items) => `<div class="practice-chips" role="group" aria-label="${esc(name)}">${items.map((item) =>
+                `<button type="button" class="filter-chip${item.active ? " active" : ""}" data-value="${esc(item.value)}"
+                         aria-pressed="${item.active ? "true" : "false"}">${esc(item.label)}</button>`).join("")}</div>`;
+            const body = `
+                ${topics.length ? `<p>Starts with <strong>${topics.map((t) => esc(t.label)).join(", ")}</strong>, then mixes in other topics.</p>` : ""}
+                <div class="tile-label">Questions</div>
+                <div id="practice-length">${chips("Number of questions", options.lengths.map((n) => ({
+                    value: n, label: String(n), active: n === (topics.length ? options.lengths[0] : options.default_length) })))}</div>
+                <div class="tile-label">Subjects</div>
+                <div id="practice-subjects">${chips("Subjects", options.subjects.map((s) => ({
+                    value: s.id, label: s.label, active: true })))}</div>
+                <div class="muted-note" id="practice-note">Click a subject to leave it out.</div>`;
+            return new Promise((resolve) => {
+                const selected = (id) => [...document.querySelectorAll(`#${id} .filter-chip.active`)].map((c) => c.dataset.value);
+                const toggle = (chip, on) => {
+                    chip.classList.toggle("active", on);
+                    chip.setAttribute("aria-pressed", on ? "true" : "false");
+                };
+                proctorShowOverlay({
+                    title: "Technical practice", body, danger: false, buttonLabel: "Continue",
+                    onButton: () => {
+                        const subjects = selected("practice-subjects");
+                        const length = Number(selected("practice-length")[0]);
+                        proctorHideOverlay();
+                        resolve({ length, subjects: subjects.length === options.subjects.length ? [] : subjects,
+                                  topics: topics.map((t) => t.id) });
+                    },
+                    secondaryLabel: "Cancel",
+                    onSecondary: () => { proctorHideOverlay(); resolve(null); },
+                });
+                document.getElementById("practice-length").onclick = (e) => {
+                    const chip = e.target.closest(".filter-chip");
+                    if (chip) document.querySelectorAll("#practice-length .filter-chip").forEach((c) => toggle(c, c === chip));
+                };
+                document.getElementById("practice-subjects").onclick = (e) => {
+                    const chip = e.target.closest(".filter-chip");
+                    if (!chip) return;
+                    const last = chip.classList.contains("active") && selected("practice-subjects").length === 1;
+                    document.getElementById("practice-note").textContent = last
+                        ? "Keep at least one subject." : "Click a subject to leave it out.";
+                    if (!last) toggle(chip, !chip.classList.contains("active"));
+                };
+            });
         }
 
         // ─── shared formatting ───
@@ -8299,7 +8444,8 @@
         }
 
         function sessionRowHtml(session, { deletable = false } = {}) {
-            const type = SESSION_TYPE_LABELS[session.session_type] || "Interview";
+            const round = session.linked_session_id ? "Full Interview · Round 2" : session.round2_id ? "Full Interview · Round 1" : null;
+            const type = round || SESSION_TYPE_LABELS[session.session_type] || "Interview";
             const sub = session.session_type === "resume_discussion"
                 ? (session.resume ? session.resume.original_filename : "Resume no longer saved")
                 : `${session.questions_answered} question${session.questions_answered === 1 ? "" : "s"}`;
@@ -8319,6 +8465,21 @@
                 </div>`;
         }
 
+        // Marks the Round 1 of each Full Interview (only Round 2 stores the link).
+        function markLinkedRounds(sessions) {
+            const round2 = {};
+            sessions.forEach((s) => { if (s.linked_session_id) round2[s.linked_session_id] = s.id; });
+            return sessions.map((s) => ({ ...s, round2_id: round2[s.id] || null }));
+        }
+
+        // "See the other round" link for either half of a Full Interview.
+        function linkedSessionHtml(session) {
+            const other = session.linked_session;
+            if (!other) return "";
+            const label = other.session_type === "technical" ? "Round 2 · Technical" : "Round 1 · Resume Discussion";
+            return `<button type="button" class="link-btn" onclick="openSession(${Number(other.id)})">${esc(label)}${typeof other.overall_score === "number" ? ` (${esc(pct(other.overall_score))})` : ""} →</button>`;
+        }
+
         function emptyStateHtml(title, text) {
             return `<div class="empty-state"><div class="empty-state-title">${esc(title)}</div><div class="muted-note">${esc(text)}</div></div>`;
         }
@@ -8333,6 +8494,34 @@
                 throw error;
             }
             return data;
+        }
+
+        // Dialog keyboard behaviour: Escape is the secondary button (Cancel / Not now /
+        // Back) when there is one, and Tab stays inside the dialog.
+        document.addEventListener("keydown", (e) => {
+            const overlay = document.getElementById("proctor-overlay");
+            if (!overlay.classList.contains("show")) return;
+            if (e.key === "Escape") {
+                const secondary = document.getElementById("proctor-secondary-btn");
+                if (secondary.style.display !== "none" && secondary.onclick) secondary.onclick();
+            } else if (e.key === "Tab") {
+                const items = [...overlay.querySelectorAll("button, input, a[href]")]
+                    .filter((el) => !el.disabled && el.style.display !== "none");
+                if (!items.length) return;
+                const first = items[0], last = items[items.length - 1];
+                if (!overlay.contains(document.activeElement)) { e.preventDefault(); first.focus(); }
+                else if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+                else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+            }
+        });
+
+        // "Save as PDF": the browser's print dialog, with every collapsed part of the
+        // report opened first (the print stylesheet lays the report out black on white).
+        function printReport() {
+            const closed = [...document.querySelectorAll("details:not([open])")];
+            closed.forEach((d) => { d.open = true; });
+            window.addEventListener("afterprint", () => closed.forEach((d) => { d.open = false; }), { once: true });
+            window.print();
         }
 
         // Reuses the full-screen overlay (#proctor-overlay) as the app's dialog.
@@ -8374,7 +8563,8 @@
             renderHomeStats(insights.stats);
             renderTrend(insights.trend);
             renderFocus(insights.focus, insights.stats.sessions_finished);
-            const recent = sessions.sessions.slice(0, 5);
+            renderSubjects(insights.subjects || []);
+            const recent = markLinkedRounds(sessions.sessions).slice(0, 5);
             document.getElementById("home-recent").innerHTML = recent.length
                 ? recent.map((s) => sessionRowHtml(s)).join("")
                 : emptyStateHtml("No sessions yet", "Start a Resume Discussion or a Technical Interview above. Every session is saved here with its full report.");
@@ -8444,7 +8634,22 @@
                 <div class="focus-item">
                     <span class="focus-num">${i + 1}</span>
                     <div><div class="focus-label">${esc(item.label)}</div><div class="focus-reason">${esc(item.reason)}</div></div>
+                    ${item.topic_id ? `<button type="button" class="link-btn focus-practise" data-topic="${esc(item.topic_id)}" data-label="${esc(item.label.replace(" (technical)", ""))}">Practise →</button>` : ""}
                 </div>`).join("")}</div>`;
+            el.querySelectorAll(".focus-practise").forEach((button) => {
+                button.onclick = () => openTechnicalSetup([{ id: button.dataset.topic, label: button.dataset.label }]);
+            });
+        }
+
+        // Mean technical score per subject, weakest first (hidden until there is one).
+        function renderSubjects(subjects) {
+            const tile = document.getElementById("home-subjects-tile");
+            tile.style.display = subjects.length ? "" : "none";
+            document.getElementById("home-subjects").innerHTML = subjects.map((s) => `
+                <div class="skill-bar-container">
+                    <div class="skill-header"><span>${esc(s.label)}</span> <span>${esc(pct(s.average))} <span class="muted-inline">· ${esc(s.answers)} answer${s.answers === 1 ? "" : "s"}</span></span></div>
+                    <div class="skill-bar-bg"><div class="skill-bar-fill" style="width: ${Math.round(s.average * 100)}%; background: ${techScoreColor(s.average)};"></div></div>
+                </div>`).join("");
         }
 
         // ─── SESSIONS ───
@@ -8461,8 +8666,10 @@
             document.getElementById("session-detail-view").style.display = "none";
             const list = document.getElementById("sessions-list");
             try {
-                const query = sessionsFilter === "all" ? "" : `?type=${sessionsFilter}`;
-                const { sessions } = await fetchJson(`/api/sessions${query}`);
+                // All of them, filtered here: a Round 1 is only known to be part of a
+                // Full Interview from its Round 2.
+                const all = markLinkedRounds((await fetchJson("/api/sessions")).sessions);
+                const sessions = all.filter((s) => sessionsFilter === "all" || s.session_type === sessionsFilter);
                 list.innerHTML = sessions.length
                     ? sessions.map((s) => sessionRowHtml(s, { deletable: true })).join("")
                     : emptyStateHtml("No sessions here yet", "Sessions you take are saved automatically, with every question, answer and score.");
@@ -8529,12 +8736,14 @@
             const detail = document.getElementById("session-detail-view");
             detail.innerHTML = `
                 <button type="button" class="link-btn detail-back" onclick="loadSessions()">← All sessions</button>
-                <h1 class="page-title">Technical Interview</h1>
+                <h1 class="page-title">${session.linked_session_id ? "Full Interview · Round 2" : "Technical Interview"}</h1>
                 <div class="detail-meta">
                     <span>${esc(formatSessionDate(session.started_at))}</span>
                     <span class="status-pill ${esc(session.status)}">${esc(SESSION_STATUS_LABELS[session.status] || session.status)}</span>
                     <span class="session-row-score">${typeof session.overall_score === "number" ? `<span class="grade">${esc(session.overall_grade || "")}</span>${pct(session.overall_score)}` : ""}</span>
                     ${session.attention_metrics && typeof session.attention_metrics.attentionScore === "number" ? `<span>Attention ${esc(session.attention_metrics.attentionScore)}</span>` : ""}
+                    ${linkedSessionHtml(session)}
+                    <button type="button" class="link-btn no-print" onclick="printReport()">Save as PDF</button>
                 </div>
                 ${turnsHtml}`;
             document.getElementById("sessions-list-view").style.display = "none";
@@ -9061,6 +9270,7 @@
                         : `<div class="dash-preview-box" style="max-width: none;">No questions were answered.</div>`}
                 </div>
 
+                <button class="retry-btn" onclick="printReport()">Save as PDF</button>
                 <button class="retry-btn" onclick="resetInterview()">
                     Back to Home
                 </button>
@@ -9083,6 +9293,15 @@
             enableInput();
         }
 
+        // What /start is asked for: Round 2 is linked to the Round 1 just taken;
+        // a standalone round uses the choices made on the practice screen.
+        function techStartOptions() {
+            if (interviewFlow.mode === "full") {
+                return { mode: "round2", round1_session_id: interviewFlow.round1SessionId || null };
+            }
+            return { mode: "standalone", ...(interviewFlow.practice || {}) };
+        }
+
         async function beginTechInterview() {
             techSessionId = null;
             disableInput();
@@ -9092,7 +9311,7 @@
                 data = await fetchJson("/api/tech-interview/start", {
                     method: "POST",
                     headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({ mode: interviewFlow.mode === "full" ? "round2" : "standalone" }),
+                    body: JSON.stringify(techStartOptions()),
                 });
             } catch (err) {
                 console.error("Could not start the technical interview:", err);
@@ -9118,16 +9337,20 @@
             if (techSessionId === null) return null;
             const id = techSessionId;
             techSessionId = null;
-            try {
-                return await fetchJson(`/api/tech-interview/${id}/end`, {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({ attention_metrics: attention, integrity }),
-                });
-            } catch (err) {
-                console.error("Could not finish the technical interview:", err);
-                return null;
+            for (let attempt = 0; attempt < 3; attempt++) {
+                if (attempt) await sleep(1500 * attempt);
+                try {
+                    return await fetchJson(`/api/tech-interview/${id}/end`, {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({ attention_metrics: attention, integrity }),
+                    });
+                } catch (err) {
+                    console.error("Could not finish the technical interview:", err);
+                    if (err.status && err.status < 500) return null;   // refused: trying again won't help
+                }
             }
+            return null;
         }
 
         async function handleSubmission() {
@@ -9147,11 +9370,16 @@
                 data = await fetchJson(`/api/tech-interview/${techSessionId}/answer`, {
                     method: "POST",
                     headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({ answer: text }),
+                    // step lets the server recognise an answer sent twice.
+                    body: JSON.stringify({ answer: text, step: techPrompt ? techPrompt.step : null }),
                 });
             } catch (err) {
                 hideTyping();
                 if (interviewFlow.phase !== "technical") return;
+                if (err.status === 409 && err.data && err.data.prompt) {   // out of step: show the server's prompt
+                    showTechPrompt(err.data.prompt);
+                    return;
+                }
                 showToast(`Your answer wasn't sent: ${err.message}`, "error");
                 messagesDiv.lastElementChild && messagesDiv.lastElementChild.remove();
                 enableInput();

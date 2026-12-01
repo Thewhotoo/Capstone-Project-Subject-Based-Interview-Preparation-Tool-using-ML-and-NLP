@@ -36,6 +36,12 @@ jobs:
           pip install -r requirements-app.txt -c docker/constraints.txt
           pip install pytest faiss-cpu rank-bm25
 
+      # Only rules that mean a real bug (syntax errors, undefined names, shadowed tests).
+      - name: Lint
+        run: |
+          pip install ruff==0.17.6
+          ruff check --select E9,F63,F7,F82,F811 --output-format=github main_cap/cap rag_system/rag_tester/slide_rag grader_eval docker install.py
+
       - name: Cache models
         uses: actions/cache@v5
         with:
@@ -62,6 +68,17 @@ jobs:
       - name: Slide pipeline tests
         working-directory: rag_system/rag_tester
         run: python -m pytest -q -p no:warnings slide_rag/tests
+
+      # The migrations must build exactly the tables models.py describes.
+      - name: Migrations match the models
+        working-directory: main_cap/cap
+        env:
+          CAP_DATABASE_URL: sqlite:////tmp/migrations.db
+        run: |
+          flask --app db_manage db upgrade
+          flask --app db_manage db check
+          flask --app db_manage db downgrade
+          flask --app db_manage db upgrade
 
       - name: Frontend tests
         working-directory: main_cap/cap

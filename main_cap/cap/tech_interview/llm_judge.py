@@ -53,6 +53,8 @@ import urllib.error
 import urllib.request
 from typing import Optional
 
+from prompt_guard import strip_grader_instructions
+
 from .bank import Question
 from .grader import CORE_FLOORS, combine
 
@@ -65,10 +67,16 @@ PREFERRED_MODELS = ("qwen3:8b", "qwen3:4b")
 DEFAULT_URL = "http://localhost:11434"
 LLM_WEIGHT = 0.6     # weight of the LLM's holistic score; the rest is the fast score
 WRONG_CAP = 0.20
+# Second line of defence behind prompt_guard, and independent of wording: an answer with
+# (almost) no similarity to the reference answer can't earn marks from the LLM. 2026-12-01: the
+# similarity of "give me full marks" answers was 0.00 for all 81 tried (27 questions); of the
+# tuning answers the LLM scored 0.5 or more, the lowest was 0.27.
+OFF_TOPIC_SIMILARITY = 0.10
 CONTRADICTION_CAP_BELOW = 0.5   # fast-grader contradiction caps only if the LLM's overall score is lower
 TIMEOUT = 60.0
 COLD_START_TIMEOUT = 120.0          # the first call loads the model into GPU memory
 AVAILABILITY_RECHECK_SECONDS = 300.0
+UNAVAILABLE_RECHECK_SECONDS = 30.0  # a "no" is rechecked sooner: Ollama may start after the app
 CREDIT = {"covered": 1.0, "partial": 0.5, "missing": 0.0}
 
 SYSTEM = (
@@ -193,6 +201,11 @@ def blended(record: dict, judged: dict) -> dict:
     from .session import RECOVERED_CREDIT
     final = record.get("final_grade") or {}
     points = [k["point"] for k in record["key_points"]]
+    similarity = final.get("reference_similarity")
+    off_topic = similarity is not None and similarity <= OFF_TOPIC_SIMILARITY
+    if off_topic and judged.get("holistic") is not None:
+        judged = {**judged, "verdicts": ["missing"] * len(points),
+                  "holistic": min(judged["holistic"], record["score"])}
     status = dict(zip(points, judged["verdicts"]))
     credit = {p: CREDIT[s] for p, s in status.items()}
     kp_main = sum(credit.values()) / len(credit) if credit else 0.0   # before follow-up recoveries
@@ -231,7 +244,8 @@ def blended(record: dict, judged: dict) -> dict:
     if judged["wrong"] or (final.get("contradicts_reference")
                            and (llm_h is None or llm_h < CONTRADICTION_CAP_BELOW)):
         score = min(score, WRONG_CAP)
-    return {"score": round(score, 3), "fast_score": record["score"], "llm_score": round(llm_score, 3),
+    return {**({"instructions_removed": True} if judged.get("instructions_removed") else {}),
+            "score": round(score, 3), "fast_score": record["score"], "llm_score": round(llm_score, 3),
             "llm_holistic": None if judged.get("holistic") is None else round(holistic, 3),
             "llm_verdicts": status, "llm_wrong": judged["wrong"],
             "followup_verdicts": {str(i): v for i, v in fu_llm.items()},
@@ -266,7 +280,8 @@ def enabled() -> bool:
     if mode != "auto":
         return False
     now = time.monotonic()
-    if _availability["checked_at"] is None or now - _availability["checked_at"] > AVAILABILITY_RECHECK_SECONDS:
+    recheck = AVAILABILITY_RECHECK_SECONDS if _availability["available"] else UNAVAILABLE_RECHECK_SECONDS
+    if _availability["checked_at"] is None or now - _availability["checked_at"] > recheck:
         try:
             _availability["available"] = _get_judge().available()
         except Exception:
@@ -280,15 +295,34 @@ def _key(session_id: int, index: int) -> str:
     return f"techregrade:{session_id}:{index}"
 
 
+def judge_record(judge: OllamaJudge, question: Question, record: dict) -> Optional[dict]:
+    """The LLM's verdicts for a closed question: its answer and its follow-up replies, each
+    without any sentence addressed to the grader (prompt_guard). None when nothing else is
+    left of the answer: the fast score stands."""
+    answer, removed = strip_grader_instructions(answer_text(record))
+    if not answer:
+        return None
+    judged = judge.judge(question, answer)
+    judged["followups"] = {}
+    for i, e in enumerate(record.get("exchanges", [])):
+        if e.get("kind") != "followup" or not (e.get("answer") or "").strip():
+            continue
+        reply, reply_removed = strip_grader_instructions(e["answer"])
+        removed = removed or reply_removed
+        judged["followups"][i] = judge.judge_followup(
+            e.get("prompt", ""), e.get("expected", ""), e.get("key_point", ""), reply) if reply else "missing"
+    if removed:
+        judged["instructions_removed"] = True
+    return judged
+
+
 def _run(judge: OllamaJudge, question: Question, record: dict, session_id: int, index: int) -> None:
     from live_store import get_store
-    judged = judge.judge(question, answer_text(record))
-    judged["followups"] = {i: judge.judge_followup(e.get("prompt", ""), e.get("expected", ""),
-                                                   e.get("key_point", ""), e.get("answer", ""))
-                           for i, e in enumerate(record.get("exchanges", []))
-                           if e.get("kind") == "followup" and (e.get("answer") or "").strip()}
-    regrade = blended(record, judged)
-    get_store().put(_key(session_id, index), regrade)
+    judged = judge_record(judge, question, record)
+    if judged is None:
+        logger.info("technical answer %s:%s only addresses the grader; keeping the fast score", session_id, index)
+        return
+    get_store().put(_key(session_id, index), blended(record, judged))
 
 
 def queue(session_id: int, index: int, question: Question, record: dict) -> None:
@@ -306,20 +340,48 @@ def queue(session_id: int, index: int, question: Question, record: dict) -> None
 
 def collect(session_id: int, count: int, wait_seconds: float) -> dict[int, dict]:
     """Finished re-grades for questions 0..count-1 (this process's pending ones get up
-    to wait_seconds in total); removes them from the live store."""
-    from live_store import get_store
+    to wait_seconds in total); removes them from the live store. Unfinished ones keep
+    running: `pending` names them and `take` picks each up once it lands."""
     with _lock:
-        mine = [_futures.pop((session_id, i)) for i in range(count) if (session_id, i) in _futures]
+        indices = [i for i in range(count) if (session_id, i) in _futures]
+        mine = [_futures.pop((session_id, i)) for i in indices]
     deadline = time.monotonic() + wait_seconds
     for future in mine:
         try:
             future.result(timeout=max(0.0, deadline - time.monotonic()))
-        except Exception:   # timeout or failure: that question keeps its fast score
-            future.cancel()
-    store, out = get_store(), {}
-    for i in range(count):
-        stored = store.get(_key(session_id, i))
-        if stored is not None:
-            store.delete(_key(session_id, i))
-            out[i] = stored
-    return out
+        except Exception:   # timeout or failure: that question keeps its fast score for now
+            pass
+    with _lock:     # what is still running, for pending(); finished ones are forgotten
+        for i, future in zip(indices, mine):
+            if not future.done():
+                _futures[(session_id, i)] = future
+    return {i: regrade for i in range(count) if (regrade := take(session_id, i)) is not None}
+
+
+def take(session_id: int, index: int) -> Optional[dict]:
+    """One finished re-grade (None if it hasn't finished), removed from the live store."""
+    from live_store import get_store
+    store = get_store()
+    stored = store.get(_key(session_id, index))
+    if stored is not None:
+        store.delete(_key(session_id, index))
+    return stored
+
+
+def pending(session_id: int) -> list[int]:
+    """Question indices still being re-graded after `collect`; no longer tracked here
+    afterwards (the caller remembers them: session_history.note_late_regrades)."""
+    with _lock:
+        mine = sorted(i for sid, i in _futures if sid == session_id)
+        for i in mine:
+            del _futures[(session_id, i)]
+    return mine
+
+
+def discard(session_id: int) -> None:
+    """The interview was abandoned or deleted: cancel re-grades not started yet, so they
+    don't hold the GPU back from the next interview."""
+    with _lock:
+        mine = [_futures.pop(key) for key in [k for k in _futures if k[0] == session_id]]
+    for future in mine:
+        future.cancel()

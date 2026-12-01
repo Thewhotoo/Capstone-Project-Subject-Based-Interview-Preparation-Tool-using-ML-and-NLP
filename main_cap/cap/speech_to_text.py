@@ -26,6 +26,9 @@ import os
 import threading
 
 from flask import Blueprint, jsonify, request
+from flask_login import current_user
+
+from web_security import limited, too_many
 
 logger = logging.getLogger(__name__)
 
@@ -33,6 +36,11 @@ MODEL_NAME = os.environ.get("CAP_WHISPER_MODEL", "base.en")
 SAMPLE_RATE = 16000
 # The page stops recording at 5 minutes; allow some slack for the container.
 MAX_SECONDS = 330
+# A full interview is about 30 spoken answers; this only stops a script from keeping the CPU busy.
+MAX_RECORDINGS_PER_HOUR = 200
+# Whisper uses several CPU cores per recording. More than this many at once makes every one
+# of them slower (and starves the graders), so the rest wait their turn.
+_transcribing = threading.BoundedSemaphore(2)
 # Vocabulary hint for Whisper: tech names it otherwise mishears ("Redis" -> "readies" on some
 # CPUs). Only biases spelling toward these words; silence still gives no text (vad_filter).
 TECH_VOCABULARY = ("A technical interview answer about software projects and computer science: "
@@ -98,10 +106,11 @@ def decode_audio(data: bytes):
 
 def transcribe(data: bytes) -> str:
     samples = decode_audio(data)
-    segments, _info = _LazyModel.get().transcribe(
-        samples, language="en", beam_size=5, vad_filter=True, condition_on_previous_text=False,
-        initial_prompt=TECH_VOCABULARY)
-    return " ".join(segment.text.strip() for segment in segments).strip()
+    with _transcribing:
+        segments, _info = _LazyModel.get().transcribe(
+            samples, language="en", beam_size=5, vad_filter=True, condition_on_previous_text=False,
+            initial_prompt=TECH_VOCABULARY)
+        return " ".join(segment.text.strip() for segment in segments).strip()   # lazy: the work is here
 
 
 speech_bp = Blueprint("speech", __name__)
@@ -109,6 +118,9 @@ speech_bp = Blueprint("speech", __name__)
 
 @speech_bp.post("/api/transcribe")
 def transcribe_route():
+    who = str(current_user.get_id()) if current_user.is_authenticated else None
+    if limited("transcribe", MAX_RECORDINGS_PER_HOUR, 3600, who=who):
+        return too_many("Too many recordings. Please type your answer.")
     upload = request.files.get("audio")
     data = upload.read() if upload else b""
     if not data:

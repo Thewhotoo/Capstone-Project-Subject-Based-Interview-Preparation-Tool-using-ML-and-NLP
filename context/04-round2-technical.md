@@ -16,6 +16,7 @@ Unseeded `random.Random()` (not deterministic, intentionally).
 - Subjects shuffled, round-robin per slot. Never repeat a topic in a session.
 - Candidate tiers relaxed in order: (subject+level+unseen) → (subject+unseen) → (level+unseen) → unseen → any.
 - Weight = (0.5+confidence) × `INTERVIEW_PRIORITY_WEIGHT {3:6, 2:1, 1:0.2}` × (1 + 2·(1−avg topic score)) if user answered that topic before.
+- `subjects` limits the bank; `focus_topics` get the first picks (≤ n/2), each taking a slot of its own difficulty.
 - Final list stable-sorted easy→medium→hard.
 
 ## grader.py — `grade_answer(question, answer)` → `Grade`
@@ -39,7 +40,8 @@ Models (lazy singletons, fail soft): `all-MiniLM-L6-v2` embed, `cross-encoder/nl
 Order: dont_know → next · limit reached → next · score ≥ .70 and clear → next · unclear and not yet clarified → clarify (3 rotating templates) · first missing-then-partial point with a prepared followup not yet asked → probe · else next.
 
 ## session.py — `TechInterview`
-- `prompt()` → `{number, total, subject, subject_label, topic, difficulty, question_id, kind: question|clarify|followup, text, main_question?}`.
+- `step` = answers submitted so far; sent with each prompt and back with its answer (repeat detection in `session_routes`).
+- `prompt()` → `{step, number, total, subject, subject_label, topic, difficulty, question_id, kind: question|clarify|followup, text, main_question?}`.
 - `submit(answer)`: main answer graded; clarify reply → re-grade `answer + clarification`; follow-up reply → `followup_covers`, recovered point earns `RECOVERED_CREDIT = 0.75` of full credit (`_apply_recovered`, keeps contradiction cap).
 - Closed question record: `question_id, subject(_label), topic_id, topic, difficulty, question, answer, score, covered/partial/missing, first_grade, final_grade, exchanges[{kind, prompt, answer, key_point?, verdict?, scores?, expected?}], closed_because, reference_answer, key_points, source_pages`.
 - `to_state()/from_state()` full JSON (questions stored whole, so bank edits can't alter a live interview).
@@ -50,7 +52,8 @@ Order: dont_know → next · limit reached → next · score ≥ .70 and clear �
 - `judge()` → per-point verdicts, `wrong` flag, holistic `score` 0–1. `judge_followup()` per follow-up reply.
 - `followup_verdict(fast, llm)`: accept only if BOTH accept (less generous wins).
 - `blended(record, judged)`: holistic += .85·(gain from follow-up recoveries); same dont_know/too_short caps; `score = 0.6·holistic + 0.4·fast score` (`LLM_WEIGHT`); cap .20 if `wrong` OR (fast contradiction cap AND LLM holistic < .5 — `CONTRADICTION_CAP_BELOW`, added 2026-11-07). Report's covered/partial/missing come from the LLM verdicts.
-- `queue(session_id, index, question, record)` → 1-thread pool → store `techregrade:<sid>:<i>`; `collect(sid, count, wait)`.
+- `judge_record` = judge + follow-ups behind `prompt_guard.strip_grader_instructions`; `blended` also ignores the LLM when reference similarity ≤ `OFF_TOPIC_SIMILARITY` 0.10.
+- `queue(session_id, index, question, record)` → 1-thread pool → store `techregrade:<sid>:<i>`; `collect(sid, count, wait)`, then `pending(sid)` (still running) / `take` (later) / `discard` (abandoned).
 - Applied by `session_history.apply_tech_regrades` (sets `record["llm_grade"]`, `fast_verdict` on exchanges, updates saved turns).
 
 ## Measured (grader_eval, see 09)

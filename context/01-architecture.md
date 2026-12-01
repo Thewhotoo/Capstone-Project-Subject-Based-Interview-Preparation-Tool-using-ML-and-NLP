@@ -7,7 +7,7 @@ All paths relative to `main_cap/cap/` unless noted.
 2. `load_dotenv(main_cap/cap/.env)`.
 3. `deployment_evaluator.bootstrap_production_evaluator()` — registers the active Round 1 evaluator (tiers in `03`).
 4. `Flask(...)`, `TEMPLATES_AUTO_RELOAD=True` (edit index.html without restart).
-5. `init_accounts(app)` (account_routes.py) → `configure_database` (auto Alembic upgrade, secret key, upload dir) + Flask-Login + accounts blueprint; 10 MB upload cap.
+5. `web_security.init_security(app)`, then `init_accounts(app)` (account_routes.py) → `configure_database` (auto Alembic upgrade, secret key, upload dir) + Flask-Login + accounts blueprint; 10 MB upload cap.
 6. Blueprints: `sessions_bp` (session_routes.py), `speech_bp` (speech_to_text.py).
 7. If live store is memory: `session_history.abandon_all_open_sessions()` (in_progress → abandoned). Redis: kept.
 8. `before_request` guard: every `/api/*` except `/api/auth/login|signup` needs login → 401 JSON.
@@ -42,6 +42,8 @@ Offline: rag_system slide pipeline → question_bank/*.json (read-only at runtim
   | `tech:<session_id>` | session_history | `{version, user_id, state: TechInterview.to_state()}` |
   | `techregrade:<session_id>:<i>` | tech_interview/llm_judge | blended re-grade dict |
   | `loginfail:email:<e>` / `loginfail:ip:<ip>` | account_routes | `{count}` TTL 15 min |
+  | `rate:<name>:<who>` | web_security.limited | `{count, until}` |
+  | `late:<user_id>` | session_history | sessions with re-grades still running |
 - Answered turns are NOT in the live store — they're in the DB immediately (`session_history`).
 
 ## Round 1 request flow

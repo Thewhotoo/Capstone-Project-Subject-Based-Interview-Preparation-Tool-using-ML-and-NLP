@@ -31,6 +31,7 @@ Line numbers below are approximate (verified at 99bdba9) — grep the function n
 | 7361–7700 | Resume start screen | `setSystemLog`, `typeLine` (rAF typewriter), `useSavedResume`, `uploadResume`, `buildCandidateProfile` |
 | 7700 | **Auth** | `authBootstrap` (GET /api/auth/me), `requestMediaPermissions`, `enterApp`, login, 3-step signup (`validateSignupStep`, `setSignupResumeFile`), photo, profile menu, `logout` |
 | 8214 | **App shell** | `showAppScreen`, `setActiveNavTab`, `fetchJson`, `loadHome` (+ `renderHomeStats`, `renderTrend`, `renderFocus`), `loadSessions`, `openSession`, `openHistoricalReport`, `showTechnicalDetail`, `loadProfile`, resume list/make-current/delete, `confirmDeleteAccount` |
+| — | Practice, PDF, dialogs (2026-12-01) | `practiceDialog`, `practiceChoice`, `techStartOptions`, `printReport` (+ `@media print`), `renderSubjects`, `markLinkedRounds`, `linkedSessionHtml`, `noticePendingRegrades`; dialog focus trap + Escape |
 | 8821 | Chat helpers | `resetInterview`, `addMessage`, `showTyping` |
 | 8919 | Technical round | `techQuestionCardHtml`, `showTechPrompt`, `beginTechInterview` (POST start), `handleSubmission` (POST answer), `endTechInterview` (POST end) |
 | 9204–9460 | Camera setup check | `_cs*` helpers, `showCameraSetup` — blocks only on no camera / no face / >1 face; lighting/blur warn only |

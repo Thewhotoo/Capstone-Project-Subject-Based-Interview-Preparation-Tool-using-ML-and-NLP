@@ -5,9 +5,7 @@ aggregates per-entity confidence once Cross-Reference and Normalization
 have run.
 
 See docs/architecture/ResumeIntelligenceEngine.md Section 3.2 (the `+`/`-`
-sign convention on `reasons`) and Section 7 (the scoring formulas). Only
-the data model and the stub engine live here in Milestone 0; the actual
-weighted-signal scoring formulas are Milestone 6 work.
+sign convention on `reasons`) and Section 7 (the scoring formulas).
 """
 
 from __future__ import annotations

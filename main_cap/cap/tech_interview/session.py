@@ -66,6 +66,17 @@ class TechInterview:
     def finished(self) -> bool:
         return self.index >= len(self.questions)
 
+    @property
+    def step(self) -> int:
+        """How many answers have been submitted so far (main answers, clarifications and
+        follow-up replies). Sent with each prompt and returned with its answer, so an answer
+        that arrives twice is recognised instead of being graded against the next prompt
+        (session_routes.answer_tech_interview)."""
+        done = sum(1 + len(r["exchanges"]) for r in self.records)
+        if not self.finished and self.current.pending is not None:
+            done += 1 + len(self.current.exchanges)
+        return done
+
     # ── what is on screen ───────────────────────────────────────────────────
     def prompt(self) -> Optional[dict]:
         if self.finished:
@@ -73,7 +84,7 @@ class TechInterview:
         q, cur = self.current.question, self.current
         base = {"number": self.index + 1, "total": len(self.questions), "subject": q.subject,
                 "subject_label": q.subject_label, "topic": q.topic, "difficulty": q.difficulty,
-                "question_id": q.id}
+                "question_id": q.id, "step": self.step}
         if cur.pending is None:
             return {**base, "kind": "question", "text": q.text}
         return {**base, "kind": "clarify" if cur.pending.kind == "clarify" else "followup",
@@ -222,22 +233,28 @@ class TechInterview:
 
     # ── summary ─────────────────────────────────────────────────────────────
     def summary(self) -> dict:
-        def avg(xs):
-            return round(sum(xs) / len(xs), 4) if xs else None
-        by_subject, by_difficulty = {}, {}
-        for r in self.records:
-            by_subject.setdefault(r["subject_label"], []).append(r["score"])
-            by_difficulty.setdefault(r["difficulty"], []).append(r["score"])
-        return {
-            "mode": self.mode,
-            "questions_planned": len(self.questions),
-            "questions_answered": len(self.records),
-            "average_score": avg([r["score"] for r in self.records]),
-            "by_subject": {k: avg(v) for k, v in by_subject.items()},
-            "by_difficulty": {k: avg(v) for k, v in by_difficulty.items()},
-            "followups_asked": sum(len(r["exchanges"]) for r in self.records),
-            "weak_topics": sorted({r["topic"] for r in self.records if r["score"] < 0.5}),
-        }
+        return summarise(self.records, self.mode, len(self.questions))
+
+
+def summarise(records: list[dict], mode: str, questions_planned: int) -> dict:
+    """The round's summary from its closed question records (also used to rebuild a saved
+    session's summary when an LLM re-grade lands after the interview ended)."""
+    def avg(xs):
+        return round(sum(xs) / len(xs), 4) if xs else None
+    by_subject, by_difficulty = {}, {}
+    for r in records:
+        by_subject.setdefault(r["subject_label"], []).append(r["score"])
+        by_difficulty.setdefault(r["difficulty"], []).append(r["score"])
+    return {
+        "mode": mode,
+        "questions_planned": questions_planned,
+        "questions_answered": len(records),
+        "average_score": avg([r["score"] for r in records]),
+        "by_subject": {k: avg(v) for k, v in by_subject.items()},
+        "by_difficulty": {k: avg(v) for k, v in by_difficulty.items()},
+        "followups_asked": sum(len(r["exchanges"]) for r in records),
+        "weak_topics": sorted({r["topic"] for r in records if r["score"] < 0.5}),
+    }
 
 
 # ── plain-data helpers for to_state / from_state ────────────────────────────

@@ -17,6 +17,15 @@ Evaluation + paper strengthening for a conference submission; full list in `pape
 SciEntsBank finished 2026-11-27 (foreground chunks of 9.5 min avoid the low-memory reaper). Paper v4 compiles with
 tectonic (scratchpad) to 9 pages, no overfull boxes; PDF at repo root (untracked).
 
+## 2026-12-01 session (NOT committed yet; all checks pass)
+Reliability, security, practice options, linked rounds, PDF, data export, prompt-injection guard: `PROJECT_DOCUMENTATION.md`
+§4.27. Baseline before the changes: 1,901 pass, 22 skip. After: 1,974 pass, 22 skip; slide_rag 19; 11 JS files;
+migration upgrade/check/downgrade on SQLite (not Postgres); `benchmark.py --llm` no regressions; 64 injection attacks end
+at 0.0; real-browser run. Don't run the suite and an Ollama job together: the laptop ran out of memory.
+Judge-prompt experiments (tuning sets only, qwen3:8b, scratchpad): "reason before verdict" much worse (mine40 decision
+.88 → .56, r .929 → .800), dropped. "Calibrated score rubric" better on team_tune (decision .894 → .924, r .909 → .925,
+gap .128 → .111), level on mine40; llm400 unfinished, held-out sets not touched. NOT deployed: it would change the paper's numbers.
+
 ## Headline numbers (cite these; all measured)
 | What | Number |
 |---|---|

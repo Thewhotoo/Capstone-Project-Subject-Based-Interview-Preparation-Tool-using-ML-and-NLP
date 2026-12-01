@@ -14,6 +14,10 @@ Rules, in priority order:
      topic), and higher-confidence questions are preferred.
 When a slot has no candidate, the constraints are relaxed in this order:
 difficulty, then subject, then "already seen".
+
+Practice sessions may narrow this: `subjects` limits the bank, and `focus_topics`
+(the weak topics "Focus next" names) get the first picks, up to half the session --
+half, so a practice round still mixes in topics the user hasn't just failed.
 """
 from __future__ import annotations
 
@@ -47,17 +51,33 @@ def _weight(q: Question, topic_scores: Mapping[str, float]) -> float:
 
 def select_questions(bank: Sequence[Question], n: int, *, seen_ids: set[str] | None = None,
                      topic_scores: Mapping[str, float] | None = None,
-                     rng: random.Random | None = None) -> list[Question]:
+                     rng: random.Random | None = None,
+                     subjects: Sequence[str] | None = None,
+                     focus_topics: Sequence[str] | None = None) -> list[Question]:
     rng = rng or random.Random()
+    if subjects:
+        bank = [q for q in bank if q.subject in set(subjects)]
     seen_ids = seen_ids or set()
     topic_scores = topic_scores or {}
-    subjects = sorted({q.subject for q in bank})
-    rng.shuffle(subjects)
+    rotation = sorted({q.subject for q in bank})
+    rng.shuffle(rotation)
     chosen: list[Question] = []
     used_topics: set[str] = set()
+    plan = difficulty_plan(n)
 
-    for slot, level in enumerate(difficulty_plan(n)):
-        subject = subjects[slot % len(subjects)] if subjects else None
+    for topic_id in list(focus_topics or ())[:n // 2]:
+        pool = [q for q in bank if q.topic_id == topic_id and topic_id not in used_topics]
+        pool = [q for q in pool if q.id not in seen_ids] or pool
+        if not pool:
+            continue
+        pick = rng.choices(pool, weights=[_weight(q, topic_scores) for q in pool], k=1)[0]
+        chosen.append(pick)
+        used_topics.add(topic_id)
+        # it takes a slot of its own difficulty (or a medium one), so the arc keeps its shape
+        plan.remove(pick.difficulty if pick.difficulty in plan else "medium" if "medium" in plan else plan[0])
+
+    for slot, level in enumerate(plan):
+        subject = rotation[slot % len(rotation)] if rotation else None
         base = [q for q in bank if q.topic_id not in used_topics and q.id not in {c.id for c in chosen}]
         # progressively relax: difficulty -> subject -> already-seen
         tiers = (

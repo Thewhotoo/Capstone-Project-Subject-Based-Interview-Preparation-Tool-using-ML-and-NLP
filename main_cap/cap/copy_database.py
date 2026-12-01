@@ -23,7 +23,7 @@ import os
 import shutil
 import sys
 
-from sqlalchemy import String, create_engine, delete, func, insert, select, text
+from sqlalchemy import String, create_engine, delete, func, insert, inspect, select, text
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, BASE_DIR)
@@ -68,7 +68,10 @@ def copy_database(source_url: str, target_url: str, source_uploads: str | None,
             dst.execute(delete(model.__table__))
         for model in MODELS:
             table = model.__table__
-            rows = [_fit(table, dict(r._mapping)) for r in src.execute(select(table).order_by(table.c.id))]
+            # an older source lacks newer columns; they stay empty in the copy
+            present = {c["name"] for c in inspect(source).get_columns(table.name)}
+            columns = [c for c in table.columns if c.name in present]
+            rows = [_fit(table, dict(r._mapping)) for r in src.execute(select(*columns).order_by(table.c.id))]
             if rows:
                 dst.execute(insert(table), rows)
             counts[table.name] = len(rows)

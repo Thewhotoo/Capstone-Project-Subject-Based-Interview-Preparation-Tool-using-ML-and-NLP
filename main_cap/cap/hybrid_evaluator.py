@@ -118,6 +118,9 @@ _DEFAULT_DIAGNOSTICS_LOG_PATH = os.path.join(
 )
 
 
+_MAX_DIAGNOSTICS_BYTES = 5 * 1024 * 1024
+
+
 def _agreement_band(agreement: float) -> str:
     if agreement >= _HIGH_AGREEMENT_THRESHOLD:
         return "high"
@@ -220,6 +223,9 @@ def _record_diagnostics(
         "per_dimension": per_dimension,
     }
     try:
+        # Keep at most two files of this size (it grew without bound before 2026-12-01).
+        if os.path.exists(log_path) and os.path.getsize(log_path) > _MAX_DIAGNOSTICS_BYTES:
+            os.replace(log_path, log_path + ".1")
         with open(log_path, "a", encoding="utf-8") as f:
             f.write(json.dumps(record) + "\n")
     except Exception as e:  # pragma: no cover - environment-dependent (disk/permissions)

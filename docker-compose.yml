@@ -29,6 +29,10 @@ services:
       # startup with what to install, and the container retries. CAP_ALLOW_NO_LLM=1 in .env
       # starts without it (fast scores only).
       CAP_FACT_CHECK: ${CAP_FACT_CHECK:-auto}
+      CAP_TECH_LLM_GRADE: ${CAP_TECH_LLM_GRADE:-auto}
+      # Behind an HTTPS reverse proxy: set both to 1 (see .env.example).
+      CAP_SECURE_COOKIES: ${CAP_SECURE_COOKIES:-}
+      CAP_TRUST_PROXY: ${CAP_TRUST_PROXY:-}
       CAP_ALLOW_NO_LLM: ${CAP_ALLOW_NO_LLM:-}
       CAP_OLLAMA_URL: ${CAP_OLLAMA_URL:-http://host.docker.internal:11434}
     extra_hosts:

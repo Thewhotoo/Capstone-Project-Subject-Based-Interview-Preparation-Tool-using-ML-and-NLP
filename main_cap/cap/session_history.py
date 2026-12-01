@@ -33,6 +33,7 @@ other still in progress.
 from __future__ import annotations
 
 import logging
+import math
 from contextlib import contextmanager
 from datetime import timedelta
 from typing import Any, Iterator, Optional
@@ -57,6 +58,7 @@ _ATTENTION_FIELDS = (
     "totalWarnings", "faceAbsentWarnings", "totalDeviationMs",
     "livenessRechecks", "livenessFailures", "sessionMs", "attentionScore",
 )
+_ATTENTION_MAX = 24 * 60 * 60 * 1000.0     # a day in ms; every field is a count, a time or a score
 
 
 # Live-store records owned by this module:
@@ -66,6 +68,8 @@ _ATTENTION_FIELDS = (
 #       *next* question);
 #   r1by:<session id>         {"conversation_id"}   the reverse link, for abandonment;
 #   tech:<session id>         {"version", "user_id", "state": TechInterview.to_state()}
+#   late:<user id>            {"sessions": {session id: {"conversation_id" | None, "indices"}}}
+#       re-grades still running when their interview ended (apply_late_regrades)
 _tech_cache = LocalCache()
 
 
@@ -79,6 +83,11 @@ def _by_session_key(session_id: int) -> str:
 
 def _tech_key(session_id: int) -> str:
     return f"tech:{session_id}"
+
+
+def _late_key(user_id: int) -> str:
+    return f"late:{user_id}"
+
 
 TECH_INTERVIEW_EVALUATOR = ("tech_interview_nli", "1")
 
@@ -106,18 +115,24 @@ def _sanitize_attention(raw: Any) -> Optional[dict]:
     clean = {}
     for key in _ATTENTION_FIELDS:
         value = raw.get(key)
-        if isinstance(value, (int, float)) and not isinstance(value, bool):
-            clean[key] = round(float(value), 2)
+        # NaN and Infinity get past json.loads but are not JSON: PostgreSQL refuses to store
+        # them and the browser can't parse a response containing one
+        if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value) and value >= 0:
+            clean[key] = round(float(min(value, _ATTENTION_MAX)), 2)
+    if "attentionScore" in clean:
+        clean["attentionScore"] = min(clean["attentionScore"], 100.0)
     return clean or None
 
 
 def _new_session(user_id: int, session_type: str, resume_id: Optional[int] = None,
-                 evaluator: Optional[tuple[str, str]] = None) -> InterviewSession:
+                 evaluator: Optional[tuple[str, str]] = None,
+                 linked_session_id: Optional[int] = None) -> InterviewSession:
     abandon_in_progress_sessions(user_id)
     now = utcnow()
     session = InterviewSession(
         user_id=user_id,
         resume_id=resume_id,
+        linked_session_id=linked_session_id,
         session_type=session_type,
         status=SESSION_IN_PROGRESS,
         started_at=now,
@@ -137,11 +152,15 @@ def _add_turn(session: InterviewSession, turn: SessionTurn) -> None:
     db.session.commit()
 
 
-def _finish(session: InterviewSession, status: str, *, summary: Optional[dict] = None,
-            integrity: Optional[dict] = None, attention_metrics: Any = None) -> None:
+def _score_from_turns(session: InterviewSession) -> None:
     scores = [t.overall_score for t in session.turns if t.overall_score is not None]
     session.overall_score = round(sum(scores) / len(scores), 4) if scores else None
     session.overall_grade = session_grade(session.overall_score)
+
+
+def _finish(session: InterviewSession, status: str, *, summary: Optional[dict] = None,
+            integrity: Optional[dict] = None, attention_metrics: Any = None) -> None:
+    _score_from_turns(session)
     session.questions_answered = len(session.turns)
     session.status = status
     session.ended_at = session.last_activity_at = utcnow()
@@ -158,8 +177,9 @@ def _finish(session: InterviewSession, status: str, *, summary: Optional[dict] =
 # ── Abandonment ─────────────────────────────────────────────────────────────
 
 def _drop_live_state(session_ids: set[int]) -> None:
-    """Forget live conversations / technical interviews for these sessions
-    and free the engine's live state for them."""
+    """Forget live conversations / technical interviews for these sessions,
+    free the engine's live state for them and cancel their queued re-grades."""
+    from tech_interview import llm_judge
     store = get_store()
     for session_id in session_ids:
         by_session = store.get(_by_session_key(session_id))
@@ -170,13 +190,12 @@ def _drop_live_state(session_ids: set[int]) -> None:
             conversation_engine.end_conversation(conversation_id)
         store.delete(_tech_key(session_id))
         _tech_cache.drop(str(session_id))
+        llm_judge.discard(session_id)
 
 
 def _mark_abandoned(sessions: list[InterviewSession]) -> None:
     for session in sessions:
-        scores = [t.overall_score for t in session.turns if t.overall_score is not None]
-        session.overall_score = round(sum(scores) / len(scores), 4) if scores else None
-        session.overall_grade = session_grade(session.overall_score)
+        _score_from_turns(session)
         session.status = SESSION_ABANDONED
         session.ended_at = session.last_activity_at or session.started_at
     if sessions:
@@ -231,9 +250,12 @@ def owns_conversation(conversation_id: str, user_id: int) -> bool:
     return live is not None and live["user_id"] == user_id
 
 
-def record_resume_discussion_turn(conversation_id: str, answer: str, reply: dict) -> None:
+def record_resume_discussion_turn(conversation_id: str, answer: str, reply: dict,
+                                  turn_number: Optional[int] = None) -> None:
     """Save the question just answered, the answer, and its evaluation.
-    `reply` is conversation_engine.advance_conversation's payload."""
+    `reply` is conversation_engine.advance_conversation's payload. `turn_number` is the
+    question the browser says it answered: an answer sent again after its first copy was
+    saved is not saved twice, and one whose first copy was graded but never saved is."""
     store = get_store()
     live = store.get(_link_key(conversation_id))
     evaluation = reply.get("evaluation")
@@ -245,8 +267,14 @@ def record_resume_discussion_turn(conversation_id: str, answer: str, reply: dict
         return
 
     question = live["current_question"]
+    if turn_number is not None and question.get("turn_number") != turn_number:
+        return      # a repeat of an answer already saved
+    number = question.get("turn_number") or len(session.turns) + 1
+    if any(t.turn_number == number for t in session.turns):   # saved, but the link wasn't updated
+        _next_question(conversation_id, live, reply)
+        return
     _add_turn(session, SessionTurn(
-        turn_number=question.get("turn_number") or len(session.turns) + 1,
+        turn_number=number,
         question_text=question.get("text", ""),
         category=question.get("category"),
         family=question.get("family"),
@@ -260,9 +288,13 @@ def record_resume_discussion_turn(conversation_id: str, answer: str, reply: dict
         grade=evaluation.get("grade"),
         evaluation=evaluation,
     ))
+    _next_question(conversation_id, live, reply)
+
+
+def _next_question(conversation_id: str, live: dict, reply: dict) -> None:
     if reply.get("next_question"):
         live["current_question"] = reply["next_question"]
-    store.put(_link_key(conversation_id), live)   # also refreshes its expiry
+    get_store().put(_link_key(conversation_id), live)   # also refreshes its expiry
 
 
 # Fields of a turn's evaluation that a background LLM re-grade replaces; everything
@@ -280,14 +312,114 @@ def _apply_regrades(session: InterviewSession, evaluations: list) -> None:
         logger.warning("re-grade not saved: %d turns vs %d evaluations", len(turns), len(evaluations))
         return
     for turn, evaluation in zip(turns, evaluations):
-        if evaluation.get("overall_score") == turn.overall_score:
-            continue
-        updated = dict(turn.evaluation or {})  # new dict, so the JSON column is marked dirty
-        updated.update({k: evaluation.get(k) for k in _REGRADE_FIELDS if k in evaluation})
-        updated["llm_regraded"] = True
-        turn.evaluation = updated
-        turn.overall_score = evaluation.get("overall_score")
-        turn.grade = evaluation.get("grade")
+        if evaluation.get("overall_score") != turn.overall_score:
+            _apply_regrade(turn, evaluation)
+
+
+def _apply_regrade(turn: SessionTurn, evaluation: dict) -> None:
+    updated = dict(turn.evaluation or {})  # new dict, so the JSON column is marked dirty
+    updated.update({k: evaluation.get(k) for k in _REGRADE_FIELDS if k in evaluation})
+    updated["llm_regraded"] = True
+    turn.evaluation = updated
+    turn.overall_score = evaluation.get("overall_score")
+    turn.grade = evaluation.get("grade")
+
+
+# ── Re-grades that finish after the interview ───────────────────────────────
+# /end waits REGRADE_WAIT_SECONDS for the LLM; on a slow machine the last answers can
+# still be queued. Their results used to be thrown away. Now the session is noted here
+# and the next page that reads sessions (list, detail, home) swaps in what has arrived.
+
+def note_late_regrades(session: InterviewSession, indices: list[int],
+                       conversation_id: Optional[str] = None) -> None:
+    if not indices:
+        return
+    store, key = get_store(), _late_key(session.user_id)
+    with store.lock(key):
+        record = store.get(key) or {"sessions": {}}
+        record["sessions"][str(session.id)] = {"conversation_id": conversation_id, "indices": list(indices)}
+        store.put(key, record)
+
+
+def apply_late_regrades(user_id: int) -> int:
+    """Swap finished late re-grades into this user's saved sessions. Returns how many.
+    Never breaks the page that calls it."""
+    store, key = get_store(), _late_key(user_id)
+    if store.get(key) is None:
+        return 0
+    try:
+        with store.lock(key):
+            record = store.get(key) or {"sessions": {}}
+            applied = 0
+            for session_id, late in list(record["sessions"].items()):
+                session = db.session.get(InterviewSession, int(session_id))
+                if session is None or session.user_id != user_id:
+                    del record["sessions"][session_id]
+                    continue
+                remaining = []
+                done = 0
+                for index in late["indices"]:
+                    outcome = _apply_late(session, index, late["conversation_id"])
+                    if outcome is None:
+                        remaining.append(index)
+                    else:
+                        done += 1
+                if done:
+                    _after_late(session, done)
+                    applied += done
+                if remaining:
+                    late["indices"] = remaining
+                else:
+                    del record["sessions"][session_id]
+            db.session.commit()
+            if record["sessions"]:
+                store.put(key, record)
+            else:
+                store.delete(key)
+        return applied
+    except Exception:
+        db.session.rollback()
+        logger.warning("could not apply late LLM re-grades", exc_info=True)
+        return 0
+
+
+def _apply_late(session: InterviewSession, index: int, conversation_id: Optional[str]) -> Optional[bool]:
+    """None: not finished yet. True: taken from the live store (and applied if it fits)."""
+    from tech_interview import llm_judge
+    turns = sorted(session.turns, key=lambda t: t.turn_number or 0)
+    turn = turns[index] if index < len(turns) else None
+    if conversation_id is not None:
+        evaluation = conversation_engine.take_late_regrade(conversation_id, index)
+        if evaluation is None:
+            return None
+        if turn is not None:
+            _apply_regrade(turn, evaluation)
+        return True
+    regrade = llm_judge.take(session.id, index)
+    if regrade is None:
+        return None
+    if turn is not None and isinstance(turn.evaluation, dict) and "llm_grade" not in turn.evaluation:
+        record = dict(turn.evaluation)
+        _regrade_tech_record(record, regrade)
+        _save_tech_record(turn, record)
+    return True
+
+
+def _after_late(session: InterviewSession, count: int) -> None:
+    """The session's own score, and the parts of its summary computed from turn scores."""
+    _score_from_turns(session)
+    summary = dict(session.summary or {})      # new dict, so the JSON column is marked dirty
+    turns = sorted(session.turns, key=lambda t: t.turn_number or 0)
+    if session.session_type == SESSION_TYPE_TECHNICAL:
+        from tech_interview.session import summarise
+        summary.update(summarise([t.evaluation for t in turns], summary.get("mode", "standalone"),
+                                 summary.get("questions_planned", len(turns))))
+    else:
+        from interview_feedback import build_feedback
+        summary["regraded_turns"] = summary.get("regraded_turns", 0) + count
+        summary["feedback"] = build_feedback([t.evaluation or {} for t in turns], summary.get("timeline", []),
+                                             [(t.evaluation or {}).get("tech_consistency") for t in turns])
+    session.summary = summary
 
 
 def finish_resume_discussion(conversation_id: str, end_payload: dict, attention_metrics: Any) -> None:
@@ -305,9 +437,10 @@ def finish_resume_discussion(conversation_id: str, end_payload: dict, attention_
     if end_payload.get("regraded_turns"):
         _apply_regrades(session, end_payload.get("evaluations") or [])
     # Per-turn evaluations already live in session_turns; keep the rest.
-    summary = {k: v for k, v in end_payload.items() if k != "evaluations"}
+    summary = {k: v for k, v in end_payload.items() if k not in ("evaluations", "pending_regrades")}
     _finish(session, SESSION_TERMINATED if integrity.get("terminated") else SESSION_COMPLETED,
             summary=summary, integrity=integrity, attention_metrics=attention_metrics)
+    note_late_regrades(session, end_payload.get("pending_regrades") or [], conversation_id)
 
 
 # ── Technical Interview ─────────────────────────────────────────────────────
@@ -347,8 +480,25 @@ def technical_history(user_id: int) -> tuple[set[str], dict[str, float]]:
     return seen, {t: sum(v) / len(v) for t, v in per_topic.items()}
 
 
-def begin_tech_interview(user_id: int, interview: Any) -> InterviewSession:
-    session = _new_session(user_id, SESSION_TYPE_TECHNICAL, evaluator=TECH_INTERVIEW_EVALUATOR)
+def finished_resume_discussion(session_id: Any, user_id: int) -> Optional[int]:
+    """`session_id` when it is this user's finished Resume Discussion that no Round 2 is
+    linked to yet, else None -- what a Full Interview's Round 2 may be linked to."""
+    if isinstance(session_id, bool) or not isinstance(session_id, int):
+        return None
+    found = db.session.scalar(select(InterviewSession.id).where(
+        InterviewSession.id == session_id, InterviewSession.user_id == user_id,
+        InterviewSession.session_type == SESSION_TYPE_RESUME_DISCUSSION,
+        InterviewSession.status.in_((SESSION_COMPLETED, SESSION_TERMINATED))))
+    if found is None:
+        return None
+    taken = db.session.scalar(select(InterviewSession.id).where(InterviewSession.linked_session_id == session_id))
+    return None if taken is not None else found
+
+
+def begin_tech_interview(user_id: int, interview: Any,
+                         linked_session_id: Optional[int] = None) -> InterviewSession:
+    session = _new_session(user_id, SESSION_TYPE_TECHNICAL, evaluator=TECH_INTERVIEW_EVALUATOR,
+                           linked_session_id=linked_session_id)
     get_store().put(_tech_key(session.id), {"version": 0, "user_id": user_id, "state": None})
     save_tech_interview(session.id, interview)
     return session
@@ -394,10 +544,25 @@ def save_tech_interview(session_id: int, interview: Any) -> None:
     _tech_cache.put(str(session_id), record["version"], interview)
 
 
-def record_tech_interview_turn(session: InterviewSession, record: dict) -> None:
-    """One closed main question (answer, follow-ups, grade) from TechInterview.submit."""
+def forget_tech_cache(session_id: int) -> None:
+    """A request failed halfway: the cached interview may be half-updated while the stored
+    record isn't, so the next request must rebuild it from the record."""
+    _tech_cache.drop(str(session_id))
+
+
+def record_tech_interview_turn(session: InterviewSession, record: dict, number: Optional[int] = None) -> None:
+    """One closed main question (answer, follow-ups, grade) from TechInterview.submit.
+    `number` is its place in the interview: a question whose turn was saved by a request
+    that then failed is saved over, not twice."""
+    number = number or len(session.turns) + 1
+    existing = next((t for t in session.turns if t.turn_number == number), None)
+    if existing is not None:
+        existing.answer_text = record["answer"]
+        _save_tech_record(existing, record)
+        db.session.commit()
+        return
     _add_turn(session, SessionTurn(
-        turn_number=len(session.turns) + 1,
+        turn_number=number,
         question_text=record["question"],
         category=record["topic"],
         family=record["subject"],
@@ -417,36 +582,52 @@ def apply_tech_regrades(session: InterviewSession, interview: Any, regrades: dic
     question index to llm_judge.blended(...)."""
     if not regrades:
         return
-    from tech_interview import llm_judge
     turns = sorted(session.turns, key=lambda t: t.turn_number or 0)
     for index, regrade in regrades.items():
         if not 0 <= index < len(interview.records):
             continue
         record = interview.records[index]
-        record["score"] = regrade["score"]
-        record["llm_grade"] = regrade
-        if "covered" in regrade:   # the report's covered / missed lists come from the re-grade
-            for key in ("covered", "partial", "missing"):
-                record[key] = regrade[key]
-            for i, e in enumerate(record.get("exchanges", [])):
-                llm = (regrade.get("followup_verdicts") or {}).get(str(i))
-                if e.get("kind") == "followup" and llm is not None:
-                    e["fast_verdict"] = e.get("verdict")
-                    e["verdict"] = llm_judge.followup_verdict(e.get("verdict", "missing"), llm)
+        _regrade_tech_record(record, regrade)
         if index < len(turns) and (turns[index].evaluation or {}).get("question_id") == record["question_id"]:
-            turns[index].evaluation = dict(record)   # new dict, so the JSON column is marked dirty
-            turns[index].overall_score = record["score"]
-            turns[index].grade = session_grade(record["score"])
+            _save_tech_record(turns[index], record)
     db.session.commit()
 
 
+def _regrade_tech_record(record: dict, regrade: dict) -> None:
+    from tech_interview import llm_judge
+    record["score"] = regrade["score"]
+    record["llm_grade"] = regrade
+    if "covered" not in regrade:
+        return
+    for key in ("covered", "partial", "missing"):   # the report's lists come from the re-grade
+        record[key] = regrade[key]
+    exchanges = [dict(e) for e in record.get("exchanges", [])]
+    for i, e in enumerate(exchanges):
+        llm = (regrade.get("followup_verdicts") or {}).get(str(i))
+        if e.get("kind") == "followup" and llm is not None:
+            e["fast_verdict"] = e.get("verdict")
+            e["verdict"] = llm_judge.followup_verdict(e.get("verdict", "missing"), llm)
+    record["exchanges"] = exchanges
+
+
+def _save_tech_record(turn: SessionTurn, record: dict) -> None:
+    turn.evaluation = dict(record)   # new dict, so the JSON column is marked dirty
+    turn.overall_score = record["score"]
+    turn.grade = session_grade(record["score"])
+
+
 def finish_tech_interview(session: InterviewSession, summary: dict, attention_metrics: Any,
-                          integrity: Any = None) -> None:
+                          integrity: Any = None) -> int:
+    """Returns how many answers the LLM is still re-grading (apply_late_regrades)."""
     clean = conversation_engine.sanitize_integrity(integrity)
     get_store().delete(_tech_key(session.id))
     _tech_cache.drop(str(session.id))
     _finish(session, SESSION_TERMINATED if clean["terminated"] else SESSION_COMPLETED,
             summary=summary, integrity=clean, attention_metrics=attention_metrics)
+    from tech_interview import llm_judge
+    late = llm_judge.pending(session.id)
+    note_late_regrades(session, late)
+    return len(late)
 
 
 # ── Deletion ────────────────────────────────────────────────────────────────

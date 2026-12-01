@@ -18,7 +18,7 @@ Both refuse to start without Ollama + a qwen model unless `CAP_ALLOW_NO_LLM=1` (
 pip install requirements → install Ollama (winget / script / brew) → start it, pull `qwen3:8b` if NVIDIA GPU ≥ 7.5 GB else `qwen3:4b` → check LFS weights + LLM. `--skip-pip` for Docker users.
 
 ## CI (`.github/workflows/tests.yml`)
-On every push/PR, ubuntu, Python 3.12: CPU torch + app requirements + pytest/faiss/bm25 → cache & download HF models → `pytest` in `main_cap/cap` (both suites in one run) → slide_rag tests → node JS tests. `CAP_FACT_CHECK=0`, `CAP_TECH_LLM_GRADE=0`; no LFS weights (heuristic/evidence fallback).
+On every push/PR, ubuntu, Python 3.12: CPU torch + app requirements + pytest/faiss/bm25 → cache & download HF models → `pytest` in `main_cap/cap` (both suites in one run) → slide_rag tests → migrations match models (`flask db check`) → node JS tests. A ruff step first (E9,F63,F7,F82,F811 only). `CAP_FACT_CHECK=0`, `CAP_TECH_LLM_GRADE=0`; no LFS weights (heuristic/evidence fallback).
 
 ## Environment variables (all optional)
 | Var | Default | Effect |
@@ -28,6 +28,7 @@ On every push/PR, ubuntu, Python 3.12: CPU torch + app requirements + pytest/fai
 | `CAP_SECRET_KEY` | generated file | Flask secret |
 | `CAP_LIVE_STORE` / `CAP_REDIS_URL` | memory / redis://localhost:6379/0 | live state |
 | `CAP_HOST` / `CAP_PORT` / `CAP_THREADS` | 127.0.0.1 / 5000 / 8 | serve.py |
+| `CAP_SECURE_COOKIES` / `CAP_TRUST_PROXY` | off | HTTPS-only cookies / trust one reverse proxy's X-Forwarded-* |
 | `CAP_RESUME_EVIDENCE_EVALUATOR` | 1 | 0 → skip Tier 0 |
 | `CAP_EVIDENCE_SCORING` | v2 | v1 rollback |
 | `CAP_TRAINED_EVALUATOR` | 1 | 0 → skip DeBERTa tier |

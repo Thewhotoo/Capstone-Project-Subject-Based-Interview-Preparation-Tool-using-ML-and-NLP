@@ -198,9 +198,10 @@ def _name_the_project(seed: str, spec: QuestionSpecification) -> str:
     return re.sub(r"\bthis project\b", name, seed, count=1)
 
 
-def realize(spec: QuestionSpecification, memory: ConversationMemory, turn_number: int) -> InterviewQuestion:
+def realize(spec: QuestionSpecification, memory: ConversationMemory,
+            turn_number: int) -> tuple[InterviewQuestion, int]:
     """Realize a fresh (non-follow-up) turn for `spec`. Returns the
-    InterviewQuestion; the caller must call `memory.record_turn(question,
+    InterviewQuestion and its variant index; the caller must call `memory.record_turn(question,
     variant_index)` afterward — this function does not mutate memory.
 
     Evidence-specific seed realization (product-quality fix): a validated

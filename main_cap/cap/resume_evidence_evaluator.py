@@ -1,6 +1,7 @@
 """
 Resume Evidence Evaluator — evidence-based scoring for candidate-specific
-resume-interview questions (isolated, additive, NOT DEPLOYED).
+resume-interview questions. DEPLOYED: Tier 0, the default Round 1 evaluator
+(`deployment_evaluator`; CAP_RESUME_EVIDENCE_EVALUATOR=0 skips it).
 
 WHY (architectural conclusion): the resume interview's 21 question families are
 all EXPERIENTIAL ("what did YOU build / decide / learn"), so an answer's factual
@@ -24,9 +25,8 @@ into an overall that never rewards length / first-person-alone / jargon-density 
 generic-textbook / confident tone, and (b) the missing evidence signals
 (concreteness, non-answer, self-correction, prior-answer consistency).
 
-NOT DEPLOYED: imported by nothing in the live stack; v5_1088 remains the active
-production evaluator and rollback. API payload (EvaluationResult) is unchanged;
-the four canonical diagnostic dimensions are preserved.
+ROLLBACK: v5_1088 (DeBERTa) is the Tier 1 fallback. API payload (EvaluationResult)
+is unchanged; the four canonical diagnostic dimensions are preserved.
 """
 
 from __future__ import annotations
@@ -485,7 +485,7 @@ class ResumeEvidenceEvaluator:
     """`Evaluator`-Protocol evaluator for candidate-specific résumé questions.
     Scores available evidence; never claims unverified technical correctness.
     Diagnostic dimensions come unchanged from `HeuristicDiagnosticsEngine`
-    (payload compatibility). NOT deployed; v5_1088 stays active/rollback."""
+    (payload compatibility). Active in production; v5_1088 is the fallback."""
 
     declared_dimensions = CANONICAL_DIMENSION_KEYS
     declared_reasoning_types = tuple(ReasoningType)
